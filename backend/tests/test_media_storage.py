@@ -109,19 +109,19 @@ def test_memory_signed_upload_metadata_list_refresh_and_delete(client, monkeypat
         f"/trips/{tid}/memories/upload-url", headers=ah, json={**req, "file_size_bytes": 3 * 1024 * 1024}
     ).status_code == 400
 
-    # Valid signed upload URL does not expose service-role key.
+    # New /upload-url requests now require Google Drive (replaces Supabase Storage).
     up = client.post(f"/trips/{tid}/memories/upload-url", headers=ah, json=req)
-    assert up.status_code == 200, up.text
-    body = up.json()
-    assert "test-service-role-key" not in str(body)
-    assert body["object_path"].startswith(f"{tid}/")
+    assert up.status_code == 503
+    assert "Google Drive" in up.json()["detail"]
 
-    # Confirming before binary upload fails cleanly.
+    # Legacy Supabase object_path confirmation/read/refresh/delete stays backward-compatible.
+    entity_id = "11111111-1111-1111-1111-111111111111"
+    object_path = f"{tid}/{entity_id}.jpg"
     confirm_payload = {
-        "id": body["entity_id"],
+        "id": entity_id,
         "caption": "Valley fog",
         "memory_date": "2026-12-28",
-        "object_path": body["object_path"],
+        "object_path": object_path,
         "mime_type": "image/jpeg",
         "file_size_bytes": 1200,
         "original_filename": req["filename"],
@@ -129,11 +129,12 @@ def test_memory_signed_upload_metadata_list_refresh_and_delete(client, monkeypat
     assert client.post(f"/trips/{tid}/memories", headers=ah, json=confirm_payload).status_code == 400
 
     # Simulate direct binary upload with valid JPEG magic bytes.
-    fake.objects[("trip-memories", body["object_path"])] = (b"\xff\xd8\xff\xe0" + b"x" * 100, "image/jpeg")
+    fake.objects[("trip-memories", object_path)] = (b"\xff\xd8\xff\xe0" + b"x" * 100, "image/jpeg")
     created = client.post(f"/trips/{tid}/memories", headers=ah, json=confirm_payload)
     assert created.status_code == 201, created.text
     mem = created.json()
     assert mem["storage_status"] == "ready"
+    assert mem["storage_provider"] == "supabase"
     assert mem["original_filename"] == "sunset.jpg"
     assert mem["photo_base64"] is None
     assert mem["download_url"].startswith("https://fake-supabase.local/signed/")
@@ -163,7 +164,7 @@ def test_memory_signed_upload_metadata_list_refresh_and_delete(client, monkeypat
 
     # Successful delete removes storage object AND metadata row.
     assert client.delete(f"/trips/{tid}/memories/{mem['id']}", headers=ah).status_code == 200
-    assert ("trip-memories", body["object_path"]) in fake.deleted
+    assert ("trip-memories", object_path) in fake.deleted
     assert client.get(f"/trips/{tid}/memories", headers=ah).json() == []
 
 
@@ -177,11 +178,18 @@ def test_ticket_pdf_magic_bytes_oversized_and_cross_trip_blocked(client, monkeyp
         json={"name": "Goa", "destination": "Goa", "start_date": "2026-12-27", "end_date": "2026-12-29"},
     ).json()["id"]
 
-    up = client.post(
-        f"/trips/{tid}/tickets/upload-url",
-        headers=ah,
-        json={"filename": "train.pdf", "mime_type": "application/pdf", "file_size_bytes": 500},
-    ).json()
+    # Ticket /upload-url also requires Google Drive now.
+    assert (
+        client.post(
+            f"/trips/{tid}/tickets/upload-url",
+            headers=ah,
+            json={"filename": "train.pdf", "mime_type": "application/pdf", "file_size_bytes": 500},
+        ).status_code
+        == 503
+    )
+
+    entity_id = "22222222-2222-2222-2222-222222222222"
+    up = {"entity_id": entity_id, "object_path": f"{tid}/{entity_id}.pdf"}
 
     # Fake executable disguised as PDF -> rejected and deleted from storage immediately.
     fake.objects[("trip-tickets", up["object_path"])] = (b"MZ\x90\x00not-a-pdf", "application/pdf")
@@ -237,11 +245,8 @@ def test_ticket_pdf_magic_bytes_oversized_and_cross_trip_blocked(client, monkeyp
     assert ok.json()["download_url"] is not None
 
     # Oversized upload rejected at storage verification stage & cleaned up.
-    up2 = client.post(
-        f"/trips/{tid}/tickets/upload-url",
-        headers=ah,
-        json={"filename": "big.pdf", "mime_type": "application/pdf", "file_size_bytes": 100},
-    ).json()
+    entity_id_2 = "33333333-3333-3333-3333-333333333333"
+    up2 = {"entity_id": entity_id_2, "object_path": f"{tid}/{entity_id_2}.pdf"}
     fake.objects[("trip-tickets", up2["object_path"])] = (b"%PDF-1.7" + b"0" * (6 * 1024 * 1024), "application/pdf")
     too_big = client.post(
         f"/trips/{tid}/tickets",

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings, is_sqlite, validate_production_settings
 from app.db import Base, engine, get_db
 from app import models  # noqa: F401 - register ORM metadata
-from app.routers import auth, commitments, expenses, funds, members, memories, settlements, stops, tickets, trips
+from app.routers import auth, commitments, drive, expenses, funds, members, memories, settlements, stops, tickets, trips
 
 
 @asynccontextmanager
@@ -48,6 +48,7 @@ def create_app() -> FastAPI:
             return JSONResponse(status_code=503, content={"status": "not_ready", "database": "error"})
 
     app.include_router(auth.router)
+    app.include_router(drive.router)
     app.include_router(trips.router)
     app.include_router(members.router)
     app.include_router(commitments.router)

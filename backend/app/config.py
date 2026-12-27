@@ -38,7 +38,16 @@ class Settings(BaseSettings):
     supabase_jwt_secret: str | None = None
     supabase_jwt_audience: str = "authenticated"
 
-    # Private Supabase Storage (server-side ONLY — never expose service-role key to clients).
+    # Private Google Drive storage (organizer-owned OAuth 2.0, server-side ONLY).
+    google_oauth_client_id: str | None = None
+    google_oauth_client_secret: str | None = None
+    google_oauth_redirect_uri: str | None = None
+    drive_token_encryption_key: str | None = None
+    google_drive_root_folder_name: str = "TripLedger"
+    drive_oauth_state_ttl_seconds: int = 600
+    drive_deep_link_scheme: str = "tripledger://drive-connected"
+
+    # Legacy Supabase Storage fields (retained only for backward compatibility with old records).
     supabase_url: str | None = None
     supabase_service_role_key: str | None = None
     supabase_memories_bucket: str = "trip-memories"
@@ -78,6 +87,15 @@ class Settings(BaseSettings):
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
     @property
+    def drive_oauth_configured(self) -> bool:
+        return bool(
+            self.google_oauth_client_id
+            and self.google_oauth_client_secret
+            and self.google_oauth_redirect_uri
+            and self.drive_token_encryption_key
+        )
+
+    @property
     def storage_configured(self) -> bool:
         return bool(self.supabase_url and self.supabase_service_role_key)
 
@@ -99,6 +117,27 @@ def validate_production_settings(settings: Settings) -> None:
     origins = settings.parsed_cors_origins
     if not origins or "*" in origins:
         errors.append("CORS_ORIGINS must specify explicit allowed origins (wildcard '*' is disallowed).")
+    # Validate Google Drive OAuth config if partially set or present.
+    drive_fields = (
+        settings.google_oauth_client_id,
+        settings.google_oauth_client_secret,
+        settings.google_oauth_redirect_uri,
+        settings.drive_token_encryption_key,
+    )
+    if any(drive_fields) and not all(drive_fields):
+        errors.append(
+            "GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET, GOOGLE_OAUTH_REDIRECT_URI, "
+            "and DRIVE_TOKEN_ENCRYPTION_KEY must all be set together."
+        )
+    if settings.google_oauth_redirect_uri and not settings.google_oauth_redirect_uri.startswith("https://"):
+        errors.append("GOOGLE_OAUTH_REDIRECT_URI must use HTTPS in production.")
+    if settings.drive_token_encryption_key:
+        try:
+            from cryptography.fernet import Fernet
+
+            Fernet(settings.drive_token_encryption_key.encode("utf-8"))
+        except Exception:
+            errors.append("DRIVE_TOKEN_ENCRYPTION_KEY must be a valid base64 Fernet key.")
     if errors:
         raise RuntimeError("Unsafe production configuration: " + " ".join(errors))
 

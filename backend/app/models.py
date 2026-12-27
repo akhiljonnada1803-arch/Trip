@@ -430,6 +430,12 @@ class AuditLog(Base):
 
 class TripMemory(Base):
     __tablename__ = "trip_memories"
+    __table_args__ = (
+        CheckConstraint(
+            "storage_provider IN ('none','legacy_local','supabase','google_drive')",
+            name="ck_trip_memories_storage_provider",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
     trip_id: Mapped[str] = mapped_column(ForeignKey("trips.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -440,6 +446,8 @@ class TripMemory(Base):
     memory_date: Mapped[date] = mapped_column(Date, nullable=False)
     photo_filename: Mapped[str | None] = mapped_column(String(120), nullable=True)
     object_path: Mapped[str | None] = mapped_column(String(300), nullable=True, unique=True)
+    storage_provider: Mapped[str] = mapped_column(String(20), default="none", nullable=False)
+    drive_file_id: Mapped[str | None] = mapped_column(String(128), nullable=True, unique=True, index=True)
     file_size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     original_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
     storage_status: Mapped[str] = mapped_column(String(20), default="none", nullable=False)
@@ -453,6 +461,10 @@ class TripTicket(Base):
         CheckConstraint(
             "ticket_type IN ('train','bus','flight','stay','entry','other')",
             name="ck_trip_tickets_type",
+        ),
+        CheckConstraint(
+            "storage_provider IN ('none','legacy_local','supabase','google_drive')",
+            name="ck_trip_tickets_storage_provider",
         ),
     )
 
@@ -468,10 +480,50 @@ class TripTicket(Base):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     file_filename: Mapped[str | None] = mapped_column(String(120), nullable=True)
     object_path: Mapped[str | None] = mapped_column(String(300), nullable=True, unique=True)
+    storage_provider: Mapped[str] = mapped_column(String(20), default="none", nullable=False)
+    drive_file_id: Mapped[str | None] = mapped_column(String(128), nullable=True, unique=True, index=True)
     file_size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     original_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
     storage_status: Mapped[str] = mapped_column(String(20), default="none", nullable=False)
     mime_type: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class TripDriveConnection(Base):
+    __tablename__ = "trip_drive_connections"
+    __table_args__ = (
+        CheckConstraint("status IN ('connected','disconnected','error')", name="ck_tdc_status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    trip_id: Mapped[str] = mapped_column(
+        ForeignKey("trips.id", ondelete="CASCADE"), unique=True, nullable=False, index=True
+    )
+    organizer_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    google_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    encrypted_refresh_token: Mapped[str | None] = mapped_column(Text, nullable=True)
+    root_folder_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    trip_folder_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    memories_folder_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    tickets_folder_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="connected", nullable=False)
+    last_error: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    connected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+
+class DriveOAuthNonce(Base):
+    """Single-use persisted nonce preventing OAuth callback replay across serverless instances."""
+
+    __tablename__ = "drive_oauth_nonces"
+
+    nonce: Mapped[str] = mapped_column(String(64), primary_key=True)
+    trip_id: Mapped[str] = mapped_column(ForeignKey("trips.id", ondelete="CASCADE"), nullable=False, index=True)
+    organizer_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
 

@@ -579,7 +579,24 @@ class GroupReportOut(BaseModel):
     pending_settlements_paise: int
 
 
-# --- Media Signed URLs ---
+# --- Google Drive OAuth ---
+
+class DriveConnectUrlOut(BaseModel):
+    auth_url: str
+    expires_at: datetime
+
+
+class DriveConnectionStatusOut(BaseModel):
+    trip_id: str
+    connected: bool
+    status: str
+    google_email: str | None = None
+    organizer_id: str | None = None
+    connected_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+# --- Media Signed URLs / Resumable Upload Sessions ---
 
 class MediaUploadUrlRequest(BaseModel):
     filename: str | None = Field(default=None, max_length=255)
@@ -592,6 +609,7 @@ class MediaUploadUrlOut(BaseModel):
     entity_id: str
     object_path: str
     upload_url: str
+    storage_provider: str = "google_drive"
     mime_type: str
     file_size_bytes: int
     expires_at: datetime
@@ -612,7 +630,9 @@ class TripMemoryCreateRequest(BaseModel):
     place: str | None = Field(default=None, max_length=140)
     stop_id: str | None = None
     memory_date: date
-    # Cloud upload metadata (preferred)
+    # Google Drive upload metadata (preferred)
+    drive_file_id: str | None = Field(default=None, max_length=128)
+    # Legacy cloud upload metadata (backward compatible)
     object_path: str | None = Field(default=None, max_length=300)
     file_size_bytes: int | None = Field(default=None, gt=0)
     original_filename: str | None = Field(default=None, max_length=255)
@@ -631,6 +651,8 @@ class TripMemoryOut(BaseModel):
     caption: str
     place: str | None = None
     memory_date: date
+    storage_provider: str = "none"
+    drive_file_id: str | None = None
     object_path: str | None = None
     file_size_bytes: int | None = None
     original_filename: str | None = None
@@ -656,7 +678,9 @@ class TripTicketCreateRequest(BaseModel):
     travel_date: date
     travel_time: str | None = Field(default=None, max_length=32)
     notes: str | None = Field(default=None, max_length=500)
-    # Cloud upload metadata (preferred)
+    # Google Drive upload metadata (preferred)
+    drive_file_id: str | None = Field(default=None, max_length=128)
+    # Legacy cloud upload metadata (backward compatible)
     object_path: str | None = Field(default=None, max_length=300)
     file_size_bytes: int | None = Field(default=None, gt=0)
     original_filename: str | None = Field(default=None, max_length=255)
@@ -677,6 +701,8 @@ class TripTicketOut(BaseModel):
     travel_date: date
     travel_time: str | None = None
     notes: str | None = None
+    storage_provider: str = "none"
+    drive_file_id: str | None = None
     object_path: str | None = None
     file_size_bytes: int | None = None
     original_filename: str | None = None

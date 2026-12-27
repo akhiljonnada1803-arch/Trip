@@ -1,54 +1,57 @@
-# TripLedger Backend — Vercel + Supabase Deployment Guide
+# TripLedger Backend — Vercel + Supabase PostgreSQL + Google Drive Deployment Guide
 
-## 1. Supabase Setup (Manual)
+## 1. Supabase PostgreSQL Setup (Database Only)
 
-1. Create a new Supabase project (recommended region: `ap-south-1` Mumbai).
-2. Under **Storage**, create two **private** buckets (Public = OFF):
-   - `trip-memories` — max file size `2 MB`, allowed MIME: `image/jpeg`, `image/png`, `image/webp`.
-   - `trip-tickets` — max file size `5 MB`, allowed MIME: `application/pdf`, `image/jpeg`, `image/png`, `image/webp`.
-3. Under **Database → Connection string**, copy two URLs:
+1. Create a Supabase project (recommended region: `ap-south-1` Mumbai).
+2. Under **Database → Connection string**, copy two URLs (both with `?sslmode=require`):
    - **Transaction Pooler (port `6543`)** → use for Vercel `DATABASE_URL`.
-   - **Direct / Session Pooler (port `5432`)** → use ONLY when running Alembic migrations (`MIGRATION_DATABASE_URL`).
-4. Run Alembic migrations **once** from a trusted machine/CI (never inside Vercel runtime):
+   - **Session Pooler / Direct (port `5432`)** → use ONLY for Alembic migrations (`MIGRATION_DATABASE_URL`).
+3. Run Alembic migrations **once** from a trusted machine/CI (never inside Vercel runtime):
    ```powershell
-   $env:MIGRATION_DATABASE_URL="postgresql://postgres.<ref>:<password>@<host>:5432/postgres"
-   $env:DATABASE_URL=$env:MIGRATION_DATABASE_URL
+   $env:MIGRATION_DATABASE_URL="postgresql://postgres.<ref>:<password>@<host>:5432/postgres?sslmode=require"
    Set-Location c:\PROJECTS\TripLedger\backend
    .\.venv\Scripts\alembic.exe upgrade head
    ```
-5. Enable Row-Level Security (RLS) on every application table in `public` with **no** permissive policies for `anon`/`authenticated` (FastAPI connects via the Postgres role directly).
+4. Enable Row-Level Security (RLS) on every application table in `public` with **no** permissive policies for `anon`/`authenticated`.
 
-## 2. Vercel Project Setup (Manual)
+## 2. Google Cloud OAuth 2.0 Setup (Organizer-Owned Google Drive)
 
-1. Import the repository in Vercel.
-2. Set **Root Directory** to `backend`.
-3. Set **Python Version** to `3.12` (matches `backend/.python-version`).
-4. Add **Production Environment Variables** (never commit secrets):
+1. Create a Google Cloud project and enable **Google Drive API**.
+2. Configure **OAuth consent screen** (External / Testing while sharing with friends, add test users).
+3. Add **only** the least-privilege scope: `https://www.googleapis.com/auth/drive.file`.
+4. Create an **OAuth 2.0 Web Application** client ID with authorized redirect URI:
+   - `https://<your-vercel-domain>.vercel.app/drive/oauth/callback`
+5. Generate a Fernet encryption key locally (never commit it):
+   ```powershell
+   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+   ```
+
+## 3. Vercel Project Setup
+
+1. Import the repository in Vercel with **Root Directory = `backend`** and **Python 3.12**.
+2. Add **Production Environment Variables** (never commit secrets):
 
 | Variable | Value / Notes |
 |---|---|
 | `ENVIRONMENT` | `production` |
-| `DATABASE_URL` | Supabase **Transaction Pooler** URL (port `6543`) |
-| `MIGRATION_DATABASE_URL` | Supabase **Direct / Session Pooler** URL (port `5432`, migrations only) |
-| `DB_NULL_POOL` | `true` (auto-enabled when `ENVIRONMENT=production`) |
-| `JWT_SECRET` | Random secret ≥ 32 chars (`python -c "import secrets; print(secrets.token_urlsafe(48))"`) |
-| `CORS_ORIGINS` | Explicit comma-separated HTTPS origin(s), e.g. `https://tripledger-api.vercel.app` (no `*`) |
+| `DATABASE_URL` | Supabase Transaction Pooler URL (port `6543`, `?sslmode=require`) |
+| `DB_NULL_POOL` | `true` |
+| `JWT_SECRET` | Random secret ≥ 32 chars |
+| `CORS_ORIGINS` | Explicit comma-separated HTTPS origin(s), no `*` |
 | `CORS_ALLOW_CREDENTIALS` | `false` |
 | `DEV_RETURN_RESET_TOKEN` | `false` |
-| `SUPABASE_URL` | `https://<project-ref>.supabase.co` |
-| `SUPABASE_SERVICE_ROLE_KEY` | Server-side service-role key (NEVER in Android APK) |
-| `SUPABASE_MEMORIES_BUCKET` | `trip-memories` |
-| `SUPABASE_TICKETS_BUCKET` | `trip-tickets` |
-| `MEDIA_UPLOAD_URL_TTL_SECONDS` | `300` |
-| `MEDIA_DOWNLOAD_URL_TTL_SECONDS` | `900` |
+| `GOOGLE_OAUTH_CLIENT_ID` | Google Cloud OAuth client ID |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | Google Cloud OAuth client secret (server-side ONLY) |
+| `GOOGLE_OAUTH_REDIRECT_URI` | `https://<your-vercel-domain>.vercel.app/drive/oauth/callback` |
+| `DRIVE_TOKEN_ENCRYPTION_KEY` | Fernet key (encrypts organizer refresh tokens at rest) |
+| `GOOGLE_DRIVE_ROOT_FOLDER_NAME` | `TripLedger` |
 
-*Leave `SUPABASE_JWT_SECRET` unset when using standalone FastAPI auth.*
-
-5. Deploy and verify:
+3. Deploy and verify:
    - `GET https://<your-domain>.vercel.app/health` → `200 {"status":"ok","service":"tripledger-api"}`
    - `GET https://<your-domain>.vercel.app/health/ready` → `200 {"status":"ready","database":"ok"}`
    - `POST https://<your-domain>.vercel.app/auth/recover` → confirms `reset_token` is **not** returned.
 
 ## Notes
-- Local SQLite development (`uvicorn app.main:app --host 127.0.0.1 --port 8000`) and Docker (`docker-compose.yml`) continue to work unchanged.
-- Media binaries upload/download directly between Android and Supabase Storage via signed URLs, bypassing Vercel's 4.5 MB payload limit and read-only filesystem.
+- Uploads use Google Drive **resumable upload sessions** directly from Android, bypassing Vercel's 4.5 MB request payload limit.
+- Downloads use authenticated server-side streaming (`GET /trips/{trip_id}/{memories|tickets}/{id}/content`) with HTTP `Range` support capped at **2 MB per response**, accommodating 5 MB PDFs cleanly under Vercel's response limit.
+- Media credentials and refresh tokens never leave the backend.
