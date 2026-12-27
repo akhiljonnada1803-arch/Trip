@@ -1,0 +1,1122 @@
+
+
+# TRIPLEDGER
+## Product Requirements Document (PRD)
+
+**Version:** 1.0  
+**Status:** Development baseline  
+**Platform:** Android  
+**Product category:** Group Travel & Expense Management
+
+---
+
+# 1. Executive Summary
+
+TripLedger is a collaborative group travel management application designed to simplify the financial and organizational aspects of travelling together.
+
+When people travel in groups, expenses are distributed across multiple individuals. One person may book accommodation, another may pay for transportation, and several members may contribute advances for planned activities.
+
+Tracking these transactions manually through spreadsheets, messaging applications and payment screenshots becomes difficult.
+
+TripLedger provides a centralized platform where participants can:
+
+- Create and manage group trips.
+- Invite and manage participants.
+- Record planned expenses and advances.
+- Record actual expenses.
+- Split expenses among participants.
+- Track who paid and who benefited.
+- Calculate individual balances.
+- View who owes whom.
+- Record and confirm repayments.
+- Review trip financial history.
+
+The long-term product will also support bookings, trip memories, photographs, videos, analytics and offline synchronization.
+
+The first release will focus on establishing a reliable expense and settlement engine.
+
+# 2. Problem Statement
+
+Group travel involves several recurring problems.
+
+### 2.1 Expense tracking
+
+- Expenses are paid by different members.
+- Participants forget who paid for what.
+- Payment screenshots and messages become difficult to organize.
+- One expense may involve multiple payers.
+
+### 2.2 Advance management
+
+Groups frequently collect money before travelling.
+
+For example:
+
+- Tent accommodation: ₹350 per person.
+- Advance collected: ₹140 per person.
+- Remaining amount: ₹210 per person.
+
+The application must distinguish collected advances from actual expenses.
+
+### 2.3 Expense splitting
+
+Not every expense is shared equally.
+
+Examples:
+
+- Equal sharing among all participants.
+- Sharing only among people who ordered food.
+- Different amounts for different participants.
+- Percentage-based contributions.
+
+### 2.4 Settlements
+
+At the end of a trip, participants need to understand:
+
+- How much they actually paid.
+- Their allocated share.
+- Whether they owe money.
+- Whether they should receive money.
+- Who should repay whom.
+
+### 2.5 Trip organization
+
+Travel information is distributed across different applications.
+
+The long-term objective is to centralize trip-related financial information, bookings and memories.
+
+# 3. Product Vision
+
+To become a unified platform for managing group travel, expenses, financial accountability and shared memories.
+
+TripLedger should make group travel financially transparent without requiring participants to maintain spreadsheets or manually calculate balances.
+
+### Product principles
+
+1. Simplicity: Recording an expense should take minimal effort.
+2. Transparency: Every participant should understand the financial records.
+3. Accuracy: Financial calculations must be deterministic.
+4. Collaboration: Members should be able to participate in managing trips.
+5. Reliability: Offline actions must synchronize safely.
+6. Accountability: Financial modifications should be traceable.
+7. Extensibility: The architecture should support future features.
+
+# 4. Product Objectives
+
+## Primary objectives
+
+- Allow users to create multiple trips.
+- Support multiple groups and participants.
+- Record planned and actual expenses.
+- Support advance contributions.
+- Support multiple payers.
+- Calculate expense shares.
+- Generate individual and group balances.
+- Support manual settlements.
+- Maintain financial transaction history.
+
+## Secondary objectives
+
+- Support offline expense creation.
+- Synchronize changes across participants.
+- Provide expense summaries.
+- Support notifications.
+- Maintain a clear trip lifecycle.
+
+## Long-term objectives
+
+- Booking management.
+- Shared media gallery.
+- Google Drive integration.
+- Advanced analytics.
+- Automated payment integrations.
+- Travel recommendations.
+
+# 5. Target Users
+
+### 5.1 Trip Organizer
+
+The person who creates and coordinates the trip.
+
+Responsibilities:
+
+- Create trips.
+- Invite participants.
+- Manage trip details.
+- Coordinate planned expenses.
+- Review financial information.
+- Resolve administrative issues.
+
+### 5.2 Trip Member
+
+A participant in a group trip.
+
+Responsibilities:
+
+- View trip details.
+- Add expenses.
+- Record personal payments.
+- Review balances.
+- Participate in settlements.
+- View shared trip information.
+
+### 5.3 Guest Participant
+
+A person included in a trip without necessarily having a full application account.
+
+Guest functionality is planned for a later release.
+
+# 6. User Roles and Permissions
+
+The application will initially have two principal roles:
+
+- Organizer
+- Member
+
+Proposed permission model:
+
+| Action | Organizer | Member |
+|---|---|---|
+| View trip | Yes | Yes |
+| Invite participants | Yes | No |
+| Add expense | Yes | Yes |
+| Edit own expense | Yes | Yes |
+| Edit another member's expense | Yes | No |
+| Manage trip details | Yes | No |
+| View balances | Yes | Yes |
+| Record repayment | Yes | Yes |
+| Confirm received repayment | Yes | Yes |
+| View financial history | Yes | Yes |
+
+Additional rules:
+
+- The organizer can correct financial records with an audit entry.
+- A posted financial record should not be silently deleted.
+- The receiver must confirm a repayment before it is marked completed.
+- Removing a member must not erase their financial history.
+
+# 7. Functional Requirements
+
+## 7.1 User Authentication
+
+Users must be able to:
+
+- Register.
+- Log in.
+- Log out.
+- Recover account access.
+- Maintain their profile.
+
+User profile information:
+
+- User ID.
+- Full name.
+- Email address.
+- Profile picture.
+- Phone number (optional).
+- Account creation date.
+
+Authentication must be handled securely.
+
+## 7.2 Trip Management
+
+Users must be able to create multiple trips.
+
+Trip information:
+
+- Trip ID.
+- Trip name.
+- Destination.
+- Description.
+- Start date.
+- End date.
+- Organizer.
+- Participants.
+- Currency.
+- Creation timestamp.
+- Current status.
+
+Trip lifecycle:
+
+1. Planning.
+2. Active.
+3. Completed.
+4. Cancelled.
+
+A completed trip may be reopened by an authorized organizer, with the change recorded.
+
+### Trip operations
+
+- Create trip.
+- Edit trip.
+- View trip.
+- Invite members.
+- Accept invitations.
+- Remove members.
+- Complete trip.
+- Cancel trip.
+
+## 7.3 Member Management
+
+Each trip maintains its own participant list.
+
+Member information:
+
+- Membership ID.
+- User ID, where applicable.
+- Trip ID.
+- Role.
+- Join date.
+- Membership status.
+
+Invitation functionality:
+
+- Generate invitations.
+- Share invitation links.
+- Accept invitations.
+- Expire invitations.
+- Revoke invitations.
+
+The same account may participate in multiple trips.
+
+## 7.4 Planned Expenses and Commitments
+
+A commitment represents an expected future expense.
+
+Example:
+
+A group plans tent accommodation.
+
+- Participants: 8.
+- Cost per person: ₹350.
+- Total expected cost: ₹2,800.
+- Advance required: ₹140 per person.
+
+The application should store the commitment separately from actual expenses.
+
+Commitment information:
+
+- Commitment ID.
+- Trip ID.
+- Description.
+- Expected amount.
+- Currency.
+- Expected date.
+- Participants.
+- Expected individual contributions.
+- Status.
+
+Commitment statuses:
+
+- Planned.
+- Partially funded.
+- Fully funded.
+- Cancelled.
+- Fulfilled.
+
+Important: A commitment is not automatically an actual expense.
+
+## 7.5 Advances and Contributions
+
+Participants may contribute money before the actual expense occurs.
+
+Example:
+
+Eight participants contribute ₹140 each.
+
+Total collected:
+
+₹140 × 8 = ₹1,120.
+
+This is a contribution to the trip fund, not another group expense.
+
+The system must track:
+
+- Contributor.
+- Amount.
+- Date.
+- Related commitment.
+- Receiving member or fund account.
+- Payment reference.
+- Status.
+
+An advance must not be counted twice when the actual provider expense is subsequently recorded.
+
+## 7.6 Actual Expense Management
+
+Participants can record expenses incurred during a trip.
+
+Expense fields:
+
+- Expense ID.
+- Trip ID.
+- Title.
+- Description.
+- Category.
+- Total amount.
+- Expense date.
+- Payers.
+- Participants.
+- Split method.
+- Receipt attachment (future enhancement).
+- Created by.
+- Created timestamp.
+- Updated timestamp.
+
+Initial expense categories:
+
+- Accommodation.
+- Food.
+- Transportation.
+- Tickets.
+- Activities.
+- Shopping.
+- Other.
+
+### Multiple payers
+
+An expense can have more than one payer.
+
+Example:
+
+A hotel bill is ₹4,000.
+
+- Member A pays ₹2,500.
+- Member B pays ₹1,500.
+
+The application must record both payments against the same expense.
+
+The total funded amount must equal the expense amount.
+
+## 7.7 Expense Splitting
+
+Three splitting methods are required.
+
+### Equal split
+
+Divide the expense equally among selected participants.
+
+Example:
+
+₹900 divided among 3 people.
+
+Each person owes ₹300.
+
+### Exact split
+
+Allow the organizer or authorized user to specify each person's exact share.
+
+Example:
+
+| Member | Share |
+|---|---:|
+| A | ₹400 |
+| B | ₹300 |
+| C | ₹200 |
+| Total | ₹900 |
+
+### Percentage split
+
+Allow custom percentage allocations.
+
+Example:
+
+| Member | Percentage |
+|---|---:|
+| A | 50% |
+| B | 30% |
+| C | 20% |
+
+Total allocation must equal 100%.
+
+### Rounding rules
+
+All financial calculations must use integer paise.
+
+Never use floating-point numbers for stored financial amounts.
+
+Use deterministic largest-remainder rounding.
+
+For example:
+
+₹100 divided equally among three participants:
+
+- Member A: ₹33.34
+- Member B: ₹33.33
+- Member C: ₹33.33
+
+The total must remain exactly ₹100.
+
+Ties must be resolved using a stable participant identifier.
+
+## 7.8 Financial Balance Engine
+
+This is the most important component of TripLedger.
+
+The balance engine calculates how much each participant should receive or pay.
+
+For each member:
+
+**Net balance = Actual payments funded − Allocated expense shares + Repayments received − Repayments sent.**
+
+Where:
+
+- Payments funded: Actual money paid toward expenses.
+- Allocated expense shares: The member's responsibility for expenses.
+- Repayments received: Confirmed money received from other members.
+- Repayments sent: Confirmed money paid to other members.
+
+Interpretation:
+
+- Positive balance: Member should receive money.
+- Negative balance: Member owes money.
+- Zero balance: Member is settled.
+
+The sum of all participant balances must equal exactly zero.
+
+Contributions and advances must be handled separately to avoid double-counting.
+
+## 7.9 Settlement Management
+
+The application must calculate outstanding balances and suggest repayment transactions.
+
+Example:
+
+| Member | Balance |
+|---|---:|
+| A | +₹500 |
+| B | -₹300 |
+| C | -₹200 |
+
+Suggested settlements:
+
+- B pays A ₹300.
+- C pays A ₹200.
+
+The system must support:
+
+- Viewing outstanding balances.
+- Viewing suggested repayments.
+- Recording repayments.
+- Recording payment references.
+- Confirming received payments.
+- Viewing settlement history.
+
+MVP settlement functionality will be manual.
+
+The application will not automatically transfer money through UPI.
+
+A repayment should move through:
+
+1. Suggested.
+2. Recorded as sent.
+3. Awaiting receiver confirmation.
+4. Confirmed.
+
+Only confirmed repayments affect finalized settlement balances.
+
+## 7.10 Expense Corrections and Refunds
+
+Financial records must be auditable.
+
+When an expense is incorrect:
+
+- Authorized users can correct it.
+- Previous values must be traceable.
+- The system should record the editor and timestamp.
+- A reason should be recorded for significant corrections.
+
+Refunds must reference the original transaction.
+
+The system must not silently remove historical financial records.
+
+## 7.11 Trip Dashboard
+
+Each trip should have a dashboard showing:
+
+- Trip name.
+- Destination.
+- Dates.
+- Participant count.
+- Total actual expenses.
+- Total contributions.
+- Individual balances.
+- Outstanding repayments.
+- Recent activities.
+
+## 7.12 Individual Reports
+
+Each participant should be able to view:
+
+- Total amount paid.
+- Total allocated expense share.
+- Contributions.
+- Outstanding amount.
+- Amount receivable.
+- Settlement history.
+
+## 7.13 Group Reports
+
+The group report should provide:
+
+- Total actual spending.
+- Category-wise spending.
+- Member-wise contributions.
+- Member-wise expense shares.
+- Outstanding balances.
+- Settlement progress.
+
+Advanced charts and downloadable reports are planned for later releases.
+
+# 8. Future Functional Modules
+
+These features belong to the complete product vision but are not required for the first MVP.
+
+## 8.1 Booking Management
+
+Support:
+
+- Train tickets.
+- Bus tickets.
+- Accommodation.
+- Tents.
+- Travel packages.
+- Entry tickets.
+- Local transportation.
+- Other bookings.
+
+Booking information:
+
+- Booking name.
+- Booking category.
+- Provider.
+- Booking date.
+- Travel date.
+- Amount.
+- Paid amount.
+- Remaining amount.
+- Participants.
+- Booking reference.
+- Status.
+- Notes.
+
+## 8.2 Trip Memories and Media Gallery
+
+Participants should be able to upload:
+
+- Photographs.
+- Videos.
+- Receipts.
+- Documents.
+
+The long-term storage provider will be Google Drive.
+
+### Storage architecture
+
+The organizer connects their Google account.
+
+TripLedger uses the organizer's authorized Drive access to store trip media.
+
+Suggested folder hierarchy:
+
+TripLedger/
+- Trip Name/
+  - Photos/
+  - Videos/
+  - Receipts/
+  - Bookings/
+
+PostgreSQL stores media metadata and Drive file identifiers, not the media files themselves.
+
+Media metadata includes:
+
+- Media ID.
+- Trip ID.
+- Uploader ID.
+- Drive file ID.
+- MIME type.
+- File size.
+- Upload status.
+- Creation date.
+
+Media must remain private and accessible only to authorized trip participants.
+
+If the organizer disconnects their account, uploads may become unavailable until access is restored or ownership is transferred.
+
+## 8.3 Advanced Analytics
+
+Future analytics:
+
+- Total spending trends.
+- Category-wise spending.
+- Member contribution comparisons.
+- Trip-to-trip comparisons.
+- Budget versus actual expenditure.
+- Spending per participant.
+
+## 8.4 Notifications
+
+Future notifications:
+
+- Trip invitations.
+- Invitation acceptance.
+- New expenses.
+- Expense modifications.
+- Repayment requests.
+- Settlement confirmations.
+- Booking updates.
+- Media uploads.
+- Organizer Drive connection warnings.
+
+Firebase Cloud Messaging is the proposed notification provider.
+
+# 9. Offline Functionality and Synchronization
+
+TripLedger should progressively adopt an offline-first architecture.
+
+### Initial offline capabilities
+
+MVP should support:
+
+- Viewing cached trip information.
+- Viewing cached expenses.
+- Creating expenses offline.
+
+### Synchronization process
+
+1. User creates an expense offline.
+2. Application stores it locally.
+3. The expense enters a pending synchronization queue.
+4. Internet connectivity returns.
+5. WorkManager attempts synchronization.
+6. Backend validates and stores the expense.
+7. Other participants receive the update.
+
+### Technical requirements
+
+- Client-generated UUIDs.
+- Idempotency keys.
+- Record version numbers.
+- Retry handling.
+- Conflict detection.
+- No silent overwriting of conflicting financial changes.
+
+When an edit conflicts with a deletion, the system should preserve the conflict information instead of silently recreating the deleted record.
+
+# 10. Non-Functional Requirements
+
+## 10.1 Performance
+
+- Dashboard should load quickly from cached data.
+- Expense recording should feel responsive.
+- Financial calculations should execute consistently.
+- Online changes should normally synchronize within 10 seconds.
+
+## 10.2 Reliability
+
+- No duplicate expense creation during retries.
+- No double-counting of advances.
+- No lost confirmed settlements.
+- Financial totals must reconcile.
+- Failed synchronization must remain visible to the user.
+
+## 10.3 Security
+
+- Secure authentication.
+- Role-based authorization.
+- Server-side validation.
+- Protected API endpoints.
+- HTTPS communication.
+- Secure storage of authentication tokens.
+- Private media access.
+- Audit history for financial changes.
+
+## 10.4 Privacy
+
+- Members should only access trips they belong to.
+- Personal information should not be exposed unnecessarily.
+- Booking information should have restricted access where necessary.
+- Media should not be made publicly accessible by default.
+- Account deletion and data-retention policies must be supported.
+
+## 10.5 Scalability
+
+The system should support:
+
+- Multiple trips per user.
+- Multiple users per trip.
+- Multiple concurrent expense operations.
+- Growing transaction history.
+- Additional modules without restructuring the entire backend.
+
+# 11. Proposed Technical Architecture
+
+## 11.1 Android Application
+
+Technology:
+
+- Kotlin.
+- Jetpack Compose.
+- Material 3.
+- MVVM architecture.
+- Room database.
+- Retrofit.
+- Kotlin Coroutines and Flow.
+- Hilt dependency injection.
+- WorkManager.
+- DataStore.
+
+Responsibilities:
+
+- User interface.
+- Local data storage.
+- Input validation.
+- Expense creation.
+- Offline queue.
+- API communication.
+- Synchronization.
+
+## 11.2 Backend
+
+Technology:
+
+- Python.
+- FastAPI.
+- SQLAlchemy 2.
+- Alembic.
+- Pydantic.
+- PostgreSQL.
+
+Responsibilities:
+
+- Authentication verification.
+- Business logic.
+- Expense calculations.
+- Financial validation.
+- Settlement calculations.
+- Authorization.
+- Data synchronization.
+
+## 11.3 Infrastructure
+
+Proposed services:
+
+- Supabase PostgreSQL.
+- Supabase Auth.
+- Supabase Realtime.
+- GitHub.
+- Docker.
+- Google Drive API for future media.
+- Firebase Cloud Messaging for future notifications.
+
+### Authentication architecture
+
+Supabase Auth will be the proposed identity provider.
+
+Android obtains an authenticated Supabase access token.
+
+FastAPI validates the token before processing requests.
+
+Supabase Realtime and PostgreSQL authorization must use compatible user identity and authorization policies.
+
+FastAPI remains responsible for financial business logic and authoritative financial writes.
+
+## 11.4 High-Level Architecture
+
+Android Application
+↓
+Presentation Layer
+↓
+Domain Layer
+↓
+Repository Layer
+↓
+Room Database / Retrofit
+↓
+FastAPI Backend
+↓
+Business Logic and Validation
+↓
+Supabase PostgreSQL
+
+Realtime updates are delivered to authorized participants.
+
+# 12. Proposed Database Entities
+
+Initial entities:
+
+1. users
+2. trips
+3. trip_members
+4. invitations
+5. commitments
+6. commitment_participants
+7. contributions
+8. expenses
+9. expense_payers
+10. expense_shares
+11. settlements
+12. settlement_confirmations
+13. audit_logs
+
+Future entities:
+
+14. bookings
+15. media_files
+16. notifications
+17. trip_activity
+
+### Database design principles
+
+- Use UUID primary keys.
+- Store financial amounts in integer paise.
+- Maintain foreign-key relationships.
+- Use timestamps for important operations.
+- Add database constraints for financial consistency.
+- Maintain audit records.
+- Avoid storing duplicate calculated financial values without a clear reason.
+
+# 13. MVP Scope
+
+The first working release will contain only the following modules.
+
+| Module | MVP requirement |
+|---|---|
+| Authentication | Register and login |
+| Trips | Create and manage trips |
+| Members | Invite and manage participants |
+| Commitments | Basic planned expenses |
+| Contributions | Record advances |
+| Expenses | Create and view expenses |
+| Splitting | Equal, exact and percentage |
+| Multiple payers | Supported |
+| Balances | Individual and group |
+| Settlements | Manual repayment recording |
+| Offline | Cached viewing and offline expense creation |
+
+### Features explicitly deferred
+
+- Google Drive integration.
+- Photo and video gallery.
+- Booking management.
+- UPI payment automation.
+- Advanced analytics.
+- Complex guest billing.
+- Advanced membership accounting.
+- Automated recommendations.
+
+# 14. MVP User Workflows
+
+## Workflow A: Create a trip
+
+1. User logs in.
+2. User selects Create Trip.
+3. Enters trip name and destination.
+4. Selects travel dates.
+5. Creates trip.
+6. Invites participants.
+7. Participants join the trip.
+
+## Workflow B: Record a commitment
+
+1. Organizer opens a trip.
+2. Selects Planned Expenses.
+3. Enters accommodation details.
+4. Adds expected per-person amount.
+5. Specifies required advance.
+6. Saves commitment.
+
+## Workflow C: Record an advance
+
+1. Member opens the commitment.
+2. Records contribution.
+3. Contribution is associated with the member.
+4. Organizer can review collection progress.
+
+## Workflow D: Record an actual expense
+
+1. Member selects Add Expense.
+2. Enters expense details.
+3. Selects payer or multiple payers.
+4. Selects participants.
+5. Chooses split method.
+6. Reviews calculated shares.
+7. Saves expense.
+
+## Workflow E: Settle balances
+
+1. User opens Settlements.
+2. Application calculates outstanding balances.
+3. Application suggests repayments.
+4. Member records a repayment.
+5. Receiver confirms receipt.
+6. Application updates balances.
+
+# 15. Acceptance Criteria
+
+The MVP is considered ready when the following conditions pass.
+
+### Authentication
+
+- Users can register and log in.
+- Unauthorized users cannot access protected trips.
+
+### Trip management
+
+- Users can create multiple trips.
+- Participants can join through valid invitations.
+- Members cannot access unrelated trips.
+
+### Financial calculations
+
+- Expense shares always add up to the original expense.
+- Rounding is deterministic.
+- Multiple payers are supported.
+- Advances are not counted twice.
+- Group balances sum to exactly zero.
+
+### Settlements
+
+- Repayments can be recorded.
+- Receiver confirmation is required.
+- Confirmed repayments update financial balances correctly.
+
+### Synchronization
+
+- Offline-created expenses remain stored locally.
+- Retried synchronization does not create duplicate records.
+- Conflicts are not silently overwritten.
+
+### Security
+
+- Unauthorized financial modifications are rejected.
+- Financial changes are traceable.
+- Media and private information are protected when those modules are introduced.
+
+### Performance
+
+- Normal online changes should synchronize within 10 seconds.
+- Expense creation should remain responsive.
+- Failed synchronization must be recoverable.
+
+# 16. Development Roadmap
+
+## Phase 1 — Foundation
+
+- Development environment.
+- Android project initialization.
+- FastAPI project initialization.
+- Database connection.
+- Initial architecture.
+- GitHub repository.
+
+## Phase 2 — Authentication and Trips
+
+- Authentication.
+- User profiles.
+- Trip creation.
+- Trip dashboard.
+- Participant management.
+- Invitations.
+
+## Phase 3 — Financial Engine
+
+- Commitments.
+- Contributions.
+- Expense creation.
+- Multiple payers.
+- Splitting algorithms.
+- Balance calculations.
+
+## Phase 4 — Settlements
+
+- Repayment suggestions.
+- Manual repayment recording.
+- Receiver confirmation.
+- Financial history.
+
+## Phase 5 — Offline and Synchronization
+
+- Room database.
+- Local expense queue.
+- WorkManager.
+- Idempotency.
+- Conflict management.
+
+## Phase 6 — MVP Testing
+
+- Unit tests.
+- API tests.
+- Database tests.
+- Financial calculation tests.
+- Multi-user testing.
+- Physical device testing.
+
+## Phase 7 — Future Product Expansion
+
+- Booking management.
+- Google Drive integration.
+- Media gallery.
+- Notifications.
+- Analytics.
+- Additional payment integrations.
+
+# 17. Success Metrics
+
+The initial product should be evaluated through:
+
+- Successful trip creation.
+- Successful participant invitations.
+- Successful expense creation.
+- Accuracy of financial calculations.
+- Successful settlement completion.
+- Synchronization reliability.
+- Number of duplicate transactions.
+- Number of unresolved financial conflicts.
+
+The most important metric is financial correctness: every expense, allocation and confirmed repayment must reconcile.
+
+# 18. Risks and Mitigations
+
+| Risk | Mitigation |
+|---|---|
+| Incorrect financial calculations | Dedicated tested financial engine |
+| Duplicate transactions | Idempotency keys |
+| Offline conflicts | Versioning and conflict detection |
+| Unauthorized access | Server-side authorization |
+| Organizer Drive disconnection | Reconnection and ownership-transfer process |
+| Lost financial history | Audit records |
+| Database inconsistencies | Constraints and transactions |
+| Scope expansion | Strict MVP prioritization |
+
+# 19. Product Definition of Done
+
+The TripLedger MVP is complete when:
+
+1. A user can create an account.
+2. A user can create a trip.
+3. Other users can join.
+4. Members can record expenses.
+5. Expenses can be split using all three supported methods.
+6. Multiple payers can be recorded.
+7. Advances and commitments remain distinct from actual expenses.
+8. Individual and group balances are correct.
+9. Members can record and confirm repayments.
+10. Basic offline expense creation and synchronization work.
+11. The application runs on a physical Android device.
+12. Automated tests verify the financial engine.
+
+---
+
+# Final Product Direction
+
+TripLedger will be developed incrementally.
+
+The first objective is not to build every feature in the product vision.
+
+The first objective is to build a reliable, usable group expense management application with correct financial calculations.
+
+Once the MVP is stable, additional modules will be introduced without compromising the existing financial system.
+
+**Build the foundation correctly. Expand the product intelligently.**
+
