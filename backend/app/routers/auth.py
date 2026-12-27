@@ -1,12 +1,13 @@
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_db
 from app.models import User
+from app.rate_limit import check_rate_limit, client_ip
 from app.schemas import (
     AuthResponse,
     LoginRequest,
@@ -16,13 +17,21 @@ from app.schemas import (
     UserOut,
     UserUpdateRequest,
 )
-from app.security import create_access_token, get_current_user, hash_password, verify_password
+from app.security import (
+    create_access_token,
+    get_current_user,
+    hash_password,
+    hash_reset_token,
+    verify_password,
+    verify_reset_token,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
-def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> AuthResponse:
+def register(payload: RegisterRequest, request: Request, db: Session = Depends(get_db)) -> AuthResponse:
+    check_rate_limit(f"register:{client_ip(request)}", limit=5, window_seconds=60)
     email = payload.email.strip().lower()
     if "@" not in email:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Valid email is required.")
@@ -42,8 +51,9 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> AuthRes
 
 
 @router.post("/login", response_model=AuthResponse)
-def login(payload: LoginRequest, db: Session = Depends(get_db)) -> AuthResponse:
+def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)) -> AuthResponse:
     email = payload.email.strip().lower()
+    check_rate_limit(f"login:{client_ip(request)}:{email}", limit=10, window_seconds=60)
     user = db.query(User).filter(User.email == email).first()
     if not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password.")
@@ -58,13 +68,14 @@ def logout(_user: User = Depends(get_current_user)) -> dict:
 
 
 @router.post("/recover")
-def recover_account(payload: RecoverRequest, db: Session = Depends(get_db)) -> dict:
+def recover_account(payload: RecoverRequest, request: Request, db: Session = Depends(get_db)) -> dict:
     email = payload.email.strip().lower()
+    check_rate_limit(f"recover:{client_ip(request)}:{email}", limit=5, window_seconds=300)
     user = db.query(User).filter(User.email == email).first()
     response: dict = {"message": "If an account exists for that email, a reset token has been generated."}
     if user:
         token = secrets.token_urlsafe(18)
-        user.reset_token = token
+        user.reset_token = hash_reset_token(token)
         user.reset_token_expires_at = datetime.now(timezone.utc) + timedelta(minutes=30)
         db.commit()
         if get_settings().dev_return_reset_token:
@@ -73,14 +84,14 @@ def recover_account(payload: RecoverRequest, db: Session = Depends(get_db)) -> d
 
 
 @router.post("/reset-password")
-def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)) -> dict:
+def reset_password(payload: ResetPasswordRequest, request: Request, db: Session = Depends(get_db)) -> dict:
     email = payload.email.strip().lower()
+    check_rate_limit(f"reset:{client_ip(request)}:{email}", limit=10, window_seconds=300)
     user = db.query(User).filter(User.email == email).first()
     now = datetime.now(timezone.utc)
     if (
         not user
-        or not user.reset_token
-        or user.reset_token != payload.reset_token
+        or not verify_reset_token(payload.reset_token, user.reset_token)
         or not user.reset_token_expires_at
         or user.reset_token_expires_at.replace(tzinfo=timezone.utc) < now
     ):

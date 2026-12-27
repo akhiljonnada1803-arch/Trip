@@ -40,15 +40,24 @@ class SessionStore @Inject constructor(
         val LAST_TRIP_ID = stringPreferencesKey("last_trip_id")
     }
 
-    // shortcut: DataStore Preferences stores token unencrypted in app sandbox; upgrade to EncryptedSharedPreferences/Keystore before Play Store release.
+    private val crypto = TokenCrypto()
+
     val sessionFlow: Flow<UserSession> = context.dataStore.data.map { prefs ->
+        val rawToken = prefs[Keys.TOKEN]
+        val decryptedToken = crypto.decryptOrNull(rawToken)
+        // Release builds always enforce the compiled HTTPS BuildConfig.DEFAULT_BASE_URL.
+        val effectiveBaseUrl = if (BuildConfig.DEBUG) {
+            normalizeUrl(prefs[Keys.BASE_URL] ?: BuildConfig.DEFAULT_BASE_URL)
+        } else {
+            normalizeUrl(BuildConfig.DEFAULT_BASE_URL)
+        }
         UserSession(
-            token = prefs[Keys.TOKEN],
-            userId = prefs[Keys.USER_ID],
+            token = decryptedToken,
+            userId = if (decryptedToken.isNullOrBlank()) null else prefs[Keys.USER_ID],
             fullName = prefs[Keys.FULL_NAME],
             email = prefs[Keys.EMAIL],
             phone = prefs[Keys.PHONE],
-            baseUrl = normalizeUrl(prefs[Keys.BASE_URL] ?: BuildConfig.DEFAULT_BASE_URL),
+            baseUrl = effectiveBaseUrl,
             lastTripId = prefs[Keys.LAST_TRIP_ID]
         )
     }
@@ -62,6 +71,20 @@ class SessionStore @Inject constructor(
         private set
 
     suspend fun warmUp(): UserSession {
+        val prefs = context.dataStore.data.first()
+        val rawToken = prefs[Keys.TOKEN]
+        val decrypted = crypto.decryptOrNull(rawToken)
+
+        // Silently migrate legacy plaintext token to Android Keystore AES-GCM encryption,
+        // or wipe unreadable/corrupted ciphertext cleanly.
+        if (decrypted != null && crypto.needsMigration(rawToken)) {
+            runCatching { crypto.encrypt(decrypted) }.getOrNull()?.let { encrypted ->
+                context.dataStore.edit { it[Keys.TOKEN] = encrypted }
+            }
+        } else if (rawToken != null && decrypted == null) {
+            clearAuth()
+        }
+
         val s = sessionFlow.first()
         cachedToken = s.token
         cachedBaseUrl = s.baseUrl
@@ -69,9 +92,10 @@ class SessionStore @Inject constructor(
     }
 
     suspend fun saveAuth(token: String, userId: String, fullName: String, email: String, phone: String?) {
+        val encrypted = crypto.encrypt(token)
         cachedToken = token
         context.dataStore.edit { prefs ->
-            prefs[Keys.TOKEN] = token
+            prefs[Keys.TOKEN] = encrypted
             prefs[Keys.USER_ID] = userId
             prefs[Keys.FULL_NAME] = fullName
             prefs[Keys.EMAIL] = email
@@ -87,6 +111,7 @@ class SessionStore @Inject constructor(
     }
 
     suspend fun saveBaseUrl(url: String) {
+        if (!BuildConfig.DEBUG) return
         val normalized = normalizeUrl(url)
         cachedBaseUrl = normalized
         context.dataStore.edit { prefs -> prefs[Keys.BASE_URL] = normalized }

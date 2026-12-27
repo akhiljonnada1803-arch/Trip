@@ -143,17 +143,13 @@ fun ExpenseFormScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                val mainBudget = s.tripBudgetPaise
-                val mySpentBefore = s.mySharedShareExclCurrentPaise + s.personalSpentExclCurrentPaise
+                val activeBudget = if (s.scope == "personal") s.personalBudgetPaise else s.tripBudgetPaise
+                val activeSpent = if (s.scope == "personal") s.personalSpentExclCurrentPaise else s.sharedSpentExclCurrentPaise
+                val budgetLabel = if (s.scope == "personal") "personal budget" else "group budget"
                 val enteredPaise = FinanceEngine.parseRupeesToPaise(s.amountText) ?: 0L
-                val myNewShare = if (s.scope == "personal") {
-                    enteredPaise
-                } else {
-                    preview.getOrNull()?.firstOrNull { it.userId == s.myUserId }?.sharePaise ?: 0L
-                }
-                if (mainBudget != null) {
-                    val remBefore = (mainBudget - mySpentBefore).coerceAtLeast(0L)
-                    val over = mySpentBefore + myNewShare > mainBudget
+                if (activeBudget != null) {
+                    val remBefore = (activeBudget - activeSpent).coerceAtLeast(0L)
+                    val over = activeSpent + enteredPaise > activeBudget
                     Spacer(Modifier.height(10.dp))
                     Surface(
                         color = if (over) CoralContainer else EmeraldContainer,
@@ -163,9 +159,9 @@ fun ExpenseFormScreen(
                     ) {
                         Text(
                             text = if (over) {
-                                "Over your budget — only ${FinanceEngine.formatPaise(remBefore)} left."
+                                "Over $budgetLabel — only ${FinanceEngine.formatPaise(remBefore)} left."
                             } else {
-                                "${FinanceEngine.formatPaise(remBefore - myNewShare)} left in your budget (includes group share + just me)."
+                                "${FinanceEngine.formatPaise(remBefore - enteredPaise)} left in your $budgetLabel."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,

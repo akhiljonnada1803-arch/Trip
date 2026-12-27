@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.audit import record_audit
-from app.db import get_db
+from app.db import for_update, get_db
 from app.models import Settlement, SettlementConfirmation, Trip, User, new_uuid
 from app.schemas import (
     BalancesResponse,
@@ -120,9 +120,10 @@ def confirm_settlement(
 ) -> SettlementOut:
     require_trip_member(db, trip_id, user.id)
     st = (
-        db.query(Settlement)
-        .filter(Settlement.id == settlement_id, Settlement.trip_id == trip_id)
-        .first()
+        for_update(
+            db,
+            db.query(Settlement).filter(Settlement.id == settlement_id, Settlement.trip_id == trip_id),
+        ).first()
     )
     if not st:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Settlement not found.")

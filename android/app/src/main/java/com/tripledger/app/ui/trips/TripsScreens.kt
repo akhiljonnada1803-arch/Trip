@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.tripledger.app.BuildConfig
 import com.tripledger.app.data.local.TripEntity
 import com.tripledger.app.domain.FinanceEngine
 import com.tripledger.app.ui.auth.ServerUrlDialog
@@ -247,8 +248,10 @@ fun TripsScreen(
                     Text(session!!.email.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(phone, { phone = it }, label = { Text("Phone (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    TextButton(onClick = { showProfileDialog = false; showServerDialog = true }) {
-                        Text("Server: ${session!!.baseUrl.removePrefix("http://").removeSuffix("/")}")
+                    if (BuildConfig.DEBUG) {
+                        TextButton(onClick = { showProfileDialog = false; showServerDialog = true }) {
+                            Text("Server: ${session!!.baseUrl.removePrefix("http://").removeSuffix("/")}")
+                        }
                     }
                 }
             },

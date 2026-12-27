@@ -3,8 +3,8 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.audit import record_audit
-from app.db import get_db
-from app.models import Expense, ExpensePayer, ExpenseShare, User, new_uuid
+from app.db import for_update, get_db
+from app.models import Contribution, Expense, ExpensePayer, ExpenseShare, FundTransaction, User, new_uuid
 from app.schemas import (
     ExpenseConvertScopeRequest,
     ExpenseCreateRequest,
@@ -17,6 +17,7 @@ from app.schemas import (
 )
 from app.security import get_current_user, require_trip_member, require_trip_organizer
 from app.services import (
+    _recon_status,
     assert_trip_participants,
     assert_within_budget,
     build_advance_allocations,
@@ -29,7 +30,14 @@ from app.services import (
 router = APIRouter(prefix="/trips/{trip_id}/expenses", tags=["expenses"])
 
 
-def _load_expense(db: Session, trip_id: str, expense_id: str) -> Expense:
+def _load_expense(db: Session, trip_id: str, expense_id: str, *, lock: bool = False) -> Expense:
+    if lock:
+        # Lock the base expense row first (PostgreSQL forbids FOR UPDATE on outer-joined queries).
+        locked = for_update(
+            db, db.query(Expense.id).filter(Expense.id == expense_id, Expense.trip_id == trip_id)
+        ).first()
+        if not locked:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found.")
     exp = (
         db.query(Expense)
         .options(
@@ -230,6 +238,7 @@ def create_expense(
         new_value=expense_snapshot(exp),
     )
     db.commit()
+    db.expire(exp, ["advance_allocations"])
     return expense_to_out(db, _load_expense(db, trip_id, exp.id))
 
 
@@ -242,7 +251,7 @@ def update_expense(
     db: Session = Depends(get_db),
 ) -> ExpenseOut:
     membership = require_trip_member(db, trip_id, user.id)
-    exp = _load_expense(db, trip_id, expense_id)
+    exp = _load_expense(db, trip_id, expense_id, lock=True)
 
     if exp.scope == "personal":
         if exp.owner_id != user.id:
@@ -372,6 +381,7 @@ def update_expense(
         new_value=expense_snapshot(exp),
     )
     db.commit()
+    db.expire(exp, ["advance_allocations"])
     return expense_to_out(db, _load_expense(db, trip_id, exp.id))
 
 
@@ -510,6 +520,7 @@ def convert_expense_scope(
         new_value=expense_snapshot(exp),
     )
     db.commit()
+    db.expire(exp, ["advance_allocations"])
     return expense_to_out(db, _load_expense(db, trip_id, exp.id))
 
 
@@ -569,6 +580,7 @@ def reconcile_expense_advances(
         new_value=expense_snapshot(exp),
     )
     db.commit()
+    db.expire(exp, ["advance_allocations"])
     return expense_to_out(db, _load_expense(db, trip_id, exp.id))
 
 
@@ -581,7 +593,7 @@ def void_expense(
     db: Session = Depends(get_db),
 ) -> ExpenseOut:
     require_trip_organizer(db, trip_id, user.id)
-    exp = _load_expense(db, trip_id, expense_id)
+    exp = _load_expense(db, trip_id, expense_id, lock=True)
     if exp.scope == "personal" and exp.owner_id != user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot void another member's personal expense.")
     if exp.status == "voided":
@@ -592,9 +604,57 @@ def void_expense(
             detail=f"Version conflict (server v{exp.version}, expected v{payload.expected_version}).",
         )
     prev = expense_snapshot(exp)
+
+    # Transactionally reverse any active advance allocations so reconciled balances never stay stuck.
+    reversed_allocations: list[dict] = []
+    for aa in list(exp.advance_allocations):
+        if aa.source_type == "common_fund" and aa.fund_transaction_id:
+            ft = for_update(
+                db,
+                db.query(FundTransaction).filter(
+                    FundTransaction.id == aa.fund_transaction_id,
+                    FundTransaction.trip_id == trip_id,
+                ),
+            ).first()
+            if ft:
+                ft.reconciled_paise = max(0, ft.reconciled_paise - aa.amount_paise)
+                ft.reconciliation_status = _recon_status(
+                    ft.amount_paise, ft.reconciled_paise, ft.refunded_paise
+                )
+        elif aa.source_type == "direct_provider" and aa.contribution_id:
+            ctr = for_update(
+                db,
+                db.query(Contribution).filter(
+                    Contribution.id == aa.contribution_id,
+                    Contribution.trip_id == trip_id,
+                ),
+            ).first()
+            if ctr:
+                ctr.reconciled_paise = max(0, ctr.reconciled_paise - aa.amount_paise)
+                ctr.reconciliation_status = _recon_status(
+                    ctr.amount_paise, ctr.reconciled_paise, ctr.refunded_paise
+                )
+        reversed_allocations.append(
+            {
+                "id": aa.id,
+                "source_type": aa.source_type,
+                "fund_transaction_id": aa.fund_transaction_id,
+                "contribution_id": aa.contribution_id,
+                "amount_paise": aa.amount_paise,
+            }
+        )
+        db.delete(aa)
+
+    if reversed_allocations:
+        db.flush()
+        exp.funding_source = "direct"
+
     exp.status = "voided"
     exp.version += 1
     exp.updated_by = user.id
+    new_snap = expense_snapshot(exp)
+    if reversed_allocations:
+        new_snap["reversed_allocations"] = reversed_allocations
     record_audit(
         db,
         trip_id=trip_id,
@@ -604,9 +664,10 @@ def void_expense(
         actor_id=user.id,
         reason=payload.reason,
         previous_value=prev,
-        new_value=expense_snapshot(exp),
+        new_value=new_snap,
     )
     db.commit()
+    db.expire(exp, ["advance_allocations"])
     return expense_to_out(db, _load_expense(db, trip_id, exp.id))
 
 
@@ -619,7 +680,7 @@ def refund_expense(
     db: Session = Depends(get_db),
 ) -> ExpenseOut:
     require_trip_member(db, trip_id, user.id)
-    original = _load_expense(db, trip_id, expense_id)
+    original = _load_expense(db, trip_id, expense_id, lock=True)
     if original.scope == "personal" and original.owner_id != user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot refund another member's personal expense.")
     if original.is_refund or original.status == "voided":

@@ -1,12 +1,13 @@
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session, joinedload
 
 from app.audit import record_audit
 from app.db import get_db
 from app.models import Invitation, Trip, TripMember, User
+from app.rate_limit import check_rate_limit, client_ip
 from app.schemas import (
     InvitationAcceptRequest,
     InvitationCreateRequest,
@@ -170,9 +171,11 @@ def revoke_invitation(
 @router.post("/invitations/accept", response_model=TripMemberOut)
 def accept_invitation(
     payload: InvitationAcceptRequest,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> TripMemberOut:
+    check_rate_limit(f"invite_accept:{client_ip(request)}:{user.id}", limit=10, window_seconds=60)
     inv = db.query(Invitation).filter(Invitation.token == payload.token.strip()).first()
     if not inv:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invitation token not found.")

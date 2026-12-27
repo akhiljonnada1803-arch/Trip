@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.tripledger.app.BuildConfig
 import com.tripledger.app.ui.components.ErrorBanner
 import com.tripledger.app.ui.theme.PineTeal
 import com.tripledger.app.ui.theme.PineTealContainer
@@ -69,8 +70,10 @@ fun AuthScreen(
             TopAppBar(
                 title = { },
                 actions = {
-                    IconButton(onClick = { showServerDialog = true }) {
-                        Icon(Icons.Rounded.Dns, contentDescription = "Server URL")
+                    if (BuildConfig.DEBUG) {
+                        IconButton(onClick = { showServerDialog = true }) {
+                            Icon(Icons.Rounded.Dns, contentDescription = "Server URL")
+                        }
                     }
                 }
             )
@@ -186,8 +189,10 @@ fun AuthScreen(
                     TextButton(onClick = { showResetDialog = true }) {
                         Text("Forgot password?")
                     }
-                    TextButton(onClick = { showServerDialog = true }) {
-                        Text("Server: ${currentBaseUrl.removePrefix("http://").removeSuffix("/")}", maxLines = 1)
+                    if (BuildConfig.DEBUG) {
+                        TextButton(onClick = { showServerDialog = true }) {
+                            Text("Server: ${currentBaseUrl.removePrefix("http://").removeSuffix("/")}", maxLines = 1)
+                        }
                     }
                 }
             }
@@ -216,7 +221,7 @@ fun AuthScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(rEmail, { rEmail = it }, label = { Text("Email") }, singleLine = true)
                     TextButton(onClick = { onRecover(rEmail) }) { Text("Request reset token") }
-                    if (uiState.devResetToken != null) {
+                    if (BuildConfig.DEBUG && uiState.devResetToken != null) {
                         Text("Dev reset token: ${uiState.devResetToken}", style = MaterialTheme.typography.bodySmall)
                     }
                     OutlinedTextField(token, { token = it }, label = { Text("Reset token") }, singleLine = true)

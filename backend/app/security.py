@@ -32,6 +32,17 @@ def verify_password(password: str, stored_hash: str) -> bool:
         return False
 
 
+def hash_reset_token(token: str) -> str:
+    """Hash password-reset tokens with SHA-256 before storing in the database."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def verify_reset_token(raw_token: str, stored_hash: str | None) -> bool:
+    if not raw_token or not stored_hash:
+        return False
+    return hmac.compare_digest(hash_reset_token(raw_token), stored_hash)
+
+
 def create_access_token(user_id: str, email: str) -> str:
     settings = get_settings()
     now = datetime.now(timezone.utc)

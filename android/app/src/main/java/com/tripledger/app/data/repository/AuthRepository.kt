@@ -8,8 +8,14 @@ import com.tripledger.app.data.remote.RecoverDto
 import com.tripledger.app.data.remote.RecoverResponseDto
 import com.tripledger.app.data.remote.RegisterDto
 import com.tripledger.app.data.remote.ResetPasswordDto
+import com.tripledger.app.data.remote.SessionExpiryHandler
 import com.tripledger.app.data.remote.TripLedgerApi
 import com.tripledger.app.data.remote.UserUpdateDto
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -19,19 +25,30 @@ class AuthRepository @Inject constructor(
     private val api: TripLedgerApi,
     private val sessionStore: SessionStore,
     private val db: TripLedgerDatabase,
+    private val sessionExpiryHandler: SessionExpiryHandler,
     private val gson: Gson
 ) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    init {
+        sessionExpiryHandler.registerListener {
+            scope.launch { clearLocalSessionAndCache() }
+        }
+    }
+
     val sessionFlow = sessionStore.sessionFlow
 
     suspend fun login(email: String, password: String): Result<Unit> = runCatching {
         val resp = api.login(LoginDto(email.trim(), password))
         sessionStore.saveAuth(resp.accessToken, resp.user.id, resp.user.fullName, resp.user.email, resp.user.phone)
+        sessionExpiryHandler.reset()
     }.recoverCatching { throw readableError(it, gson) }
 
     suspend fun register(fullName: String, email: String, password: String, phone: String?): Result<Unit> =
         runCatching {
             val resp = api.register(RegisterDto(fullName.trim(), email.trim(), password, phone?.ifBlank { null }))
             sessionStore.saveAuth(resp.accessToken, resp.user.id, resp.user.fullName, resp.user.email, resp.user.phone)
+            sessionExpiryHandler.reset()
         }.recoverCatching { throw readableError(it, gson) }
 
     suspend fun recover(email: String): Result<RecoverResponseDto> = runCatching {
@@ -52,9 +69,13 @@ class AuthRepository @Inject constructor(
 
     suspend fun logout() {
         runCatching { api.logout() }
+        clearLocalSessionAndCache()
+    }
+
+    /** Wipes encrypted auth token, saved trip pointer, and ALL cached Room tables off the main thread. */
+    suspend fun clearLocalSessionAndCache() = withContext(Dispatchers.IO) {
         sessionStore.clearAuth()
-        db.tripDao().clearAll()
-        db.pendingSyncDao().clearAll()
+        db.clearAllTables()
     }
 }
 

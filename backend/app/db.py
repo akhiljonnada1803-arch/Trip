@@ -41,6 +41,14 @@ engine = make_engine(_settings.database_url, use_null_pool=_settings.use_null_po
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
 
 
+def for_update(db: Session, query):
+    """Apply SELECT ... FOR UPDATE on PostgreSQL; no-op on SQLite (single-writer)."""
+    bind = db.get_bind()
+    if bind is not None and bind.dialect.name != "sqlite":
+        return query.with_for_update()
+    return query
+
+
 def get_db() -> Generator[Session, None, None]:
     db = SessionLocal()
     try:

@@ -9,6 +9,7 @@ from sqlalchemy.orm import sessionmaker
 from app.config import get_settings
 from app.db import Base, get_db, make_engine
 from app.main import create_app
+from app.rate_limit import reset_rate_limiter
 
 
 @pytest.fixture()
@@ -16,6 +17,7 @@ def client(monkeypatch) -> Generator[TestClient, None, None]:
     # Existing MVP test exercises the dev reset-token shortcut; prod default remains False.
     monkeypatch.setenv("DEV_RETURN_RESET_TOKEN", "true")
     get_settings.cache_clear()
+    reset_rate_limiter()
 
     fd, path = tempfile.mkstemp(suffix=".db")
     os.close(fd)
@@ -39,6 +41,7 @@ def client(monkeypatch) -> Generator[TestClient, None, None]:
 
     eng.dispose()
     get_settings.cache_clear()
+    reset_rate_limiter()
     try:
         os.remove(path)
     except OSError:

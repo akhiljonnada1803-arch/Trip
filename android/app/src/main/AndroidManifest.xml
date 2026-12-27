@@ -8,10 +8,12 @@
     <application
         android:name=".TripLedgerApp"
         android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.TripLedger"
-        android:usesCleartextTraffic="true">
+        android:theme="@style/Theme.TripLedger.Splash"
+        android:usesCleartextTraffic="false">
 
         <activity
             android:name=".MainActivity"

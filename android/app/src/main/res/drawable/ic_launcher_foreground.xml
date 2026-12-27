@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Stylized ticket/route ledger emblem in white -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,34h40c3.3,0 6,2.7 6,6v8.5c-2.8,0 -5,2.2 -5,5s2.2,5 5,5V68c0,3.3 -2.7,6 -6,6H34c-3.3,0 -6,-2.7 -6,-6v-9.5c2.8,0 5,-2.2 5,-5s-2.2,-5 -5,-5V40c0,-3.3 2.7,-6 6,-6z" />
+    <path
+        android:fillColor="#0E6B63"
+        android:pathData="M42,46h24v3.8H42zM42,53.5h18v3.8H42zM42,61h12v3.8H42z" />
+    <path
+        android:fillColor="#168C81"
+        android:pathData="M65,62m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+</vector>

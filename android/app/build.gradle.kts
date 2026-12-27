@@ -1,9 +1,36 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("com.google.dagger.hilt.android")
     id("com.google.devtools.ksp")
 }
+
+// Load external release signing credentials (never committed to Git).
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.isFile) {
+        keystorePropertiesFile.inputStream().use { load(it) }
+    }
+}
+fun signingValue(propKey: String, envKey: String): String? =
+    (keystoreProperties.getProperty(propKey) ?: System.getenv(envKey))?.takeIf { it.isNotBlank() }
+
+val releaseStoreFile = signingValue("storeFile", "TRIPLEDGER_KEYSTORE_PATH")
+val releaseStorePassword = signingValue("storePassword", "TRIPLEDGER_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingValue("keyAlias", "TRIPLEDGER_KEY_ALIAS")
+val releaseKeyPassword = signingValue("keyPassword", "TRIPLEDGER_KEY_PASSWORD")
+val hasReleaseSigning = !releaseStoreFile.isNullOrBlank() &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
+
+// Placeholder until real Vercel HTTPS domain is deployed; override with -PPROD_API_URL=https://... or env var.
+val prodApiUrlRaw = (project.findProperty("PROD_API_URL") as String?
+    ?: System.getenv("TRIPLEDGER_PROD_API_URL")
+    ?: "https://REPLACE-WITH-YOUR-VERCEL-DOMAIN.vercel.app/").trim()
+val prodApiUrl = if (prodApiUrlRaw.endsWith("/")) prodApiUrlRaw else "$prodApiUrlRaw/"
 
 android {
     namespace = "com.tripledger.app"
@@ -20,13 +47,30 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
-        // Emulator host loopback default; editable in-app under Server Settings for physical device testing.
-        buildConfigField("String", "DEFAULT_BASE_URL", "\"http://10.0.2.2:8000/\"")
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            // Emulator host loopback default; editable in-app under Server Settings in debug builds only.
+            buildConfigField("String", "DEFAULT_BASE_URL", "\"http://10.0.2.2:8000/\"")
+        }
         release {
             isMinifyEnabled = false
+            buildConfigField("String", "DEFAULT_BASE_URL", "\"$prodApiUrl\"")
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -60,6 +104,7 @@ dependencies {
     androidTestImplementation(composeBom)
 
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.core:core-splashscreen:1.0.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.3")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.3")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.3")

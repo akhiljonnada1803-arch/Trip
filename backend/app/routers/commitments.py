@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 
 from app.audit import record_audit
-from app.db import get_db
+from app.db import for_update, get_db
 from app.finance import compute_commitment_status
 from app.models import Commitment, CommitmentParticipant, Contribution, User, new_uuid
 from app.schemas import (
@@ -277,7 +277,9 @@ def refund_contribution(
     db: Session = Depends(get_db),
 ) -> ContributionOut:
     membership = require_trip_member(db, trip_id, user.id)
-    ctr = db.query(Contribution).filter(Contribution.id == contribution_id, Contribution.trip_id == trip_id).first()
+    ctr = for_update(
+        db, db.query(Contribution).filter(Contribution.id == contribution_id, Contribution.trip_id == trip_id)
+    ).first()
     if not ctr:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Advance/contribution not found.")
     if ctr.contributor_id != user.id and membership.role != "organizer":

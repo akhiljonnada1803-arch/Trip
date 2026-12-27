@@ -4,6 +4,7 @@ from collections import defaultdict
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 
+from app.db import for_update
 from app.finance import (
     FinanceError,
     LedgerExpense,
@@ -176,6 +177,12 @@ def build_advance_allocations(
     working_pool = dict(unspent_pool)
     created: list[AdvanceAllocation] = []
 
+    if any(i.source_type == "common_fund" for i in alloc_inputs):
+        # Serialize concurrent common-fund allocations on PostgreSQL.
+        for_update(db, db.query(TripFund).filter(TripFund.trip_id == trip_id)).first()
+        _, _, unspent_pool = compute_fund_member_pools(db, trip_id)
+        working_pool = dict(unspent_pool)
+
     for inp in alloc_inputs:
         if inp.idempotency_key:
             dup = db.query(AdvanceAllocation).filter(
@@ -199,12 +206,13 @@ def build_advance_allocations(
                     detail="This fund transaction is already reconciled with this expense.",
                 )
             ft = (
-                db.query(FundTransaction)
-                .filter(
-                    FundTransaction.id == inp.fund_transaction_id,
-                    FundTransaction.trip_id == trip_id,
-                )
-                .first()
+                for_update(
+                    db,
+                    db.query(FundTransaction).filter(
+                        FundTransaction.id == inp.fund_transaction_id,
+                        FundTransaction.trip_id == trip_id,
+                    ),
+                ).first()
             )
             if not ft or ft.tx_type != "provider_payment":
                 raise HTTPException(
@@ -251,9 +259,12 @@ def build_advance_allocations(
                     detail="This direct provider advance is already reconciled with this expense.",
                 )
             ctr = (
-                db.query(Contribution)
-                .filter(Contribution.id == inp.contribution_id, Contribution.trip_id == trip_id)
-                .first()
+                for_update(
+                    db,
+                    db.query(Contribution).filter(
+                        Contribution.id == inp.contribution_id, Contribution.trip_id == trip_id
+                    ),
+                ).first()
             )
             if not ctr or ctr.advance_type != "direct_provider":
                 raise HTTPException(
@@ -554,7 +565,13 @@ def assert_within_budget(
     new_amount_paise: int,
     exclude_expense_id: str | None = None,
 ) -> None:
-    """Enforce optional trip (shared) or member (personal) budget caps in integer paise."""
+    """Enforce optional budget caps in integer paise.
+
+    Canonical budget semantics:
+    - trips.budget_paise = group shared budget (caps SUM of posted shared expenses).
+    - trip_members.personal_budget_paise = individual member's personal budget
+      (caps SUM of posted personal expenses owned by that member).
+    """
     if scope == "shared":
         trip = db.get(Trip, trip_id)
         if not trip or trip.budget_paise is None:

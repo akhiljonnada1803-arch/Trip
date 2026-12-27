@@ -7,6 +7,7 @@ import com.google.gson.Gson
 import com.tripledger.app.BuildConfig
 import com.tripledger.app.data.local.SessionStore
 import com.tripledger.app.data.local.TripLedgerDatabase
+import com.tripledger.app.data.remote.SessionExpiryHandler
 import com.tripledger.app.data.remote.TripLedgerApi
 import dagger.Module
 import dagger.Provides
@@ -47,30 +48,41 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideOkHttpClient(sessionStore: SessionStore): OkHttpClient {
+    fun provideOkHttpClient(
+        sessionStore: SessionStore,
+        sessionExpiryHandler: SessionExpiryHandler
+    ): OkHttpClient {
         val logging = HttpLoggingInterceptor().apply {
             level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BASIC else HttpLoggingInterceptor.Level.NONE
+            redactHeader("Authorization")
+            redactHeader("Cookie")
         }
         return OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
-            // Dynamically rewrite base host/port so switching Server URL in-app works without restart.
             .addInterceptor { chain ->
                 val original = chain.request()
-                val targetBase = sessionStore.cachedBaseUrl.toHttpUrlOrNull()
-                val reqUrl = if (targetBase != null) {
-                    original.url.newBuilder()
-                        .scheme(targetBase.scheme)
-                        .host(targetBase.host)
-                        .port(targetBase.port)
-                        .build()
+                // Only allow overriding base URL dynamically in debug builds.
+                val reqUrl = if (BuildConfig.DEBUG) {
+                    val targetBase = sessionStore.cachedBaseUrl.toHttpUrlOrNull()
+                    if (targetBase != null) {
+                        original.url.newBuilder()
+                            .scheme(targetBase.scheme)
+                            .host(targetBase.host)
+                            .port(targetBase.port)
+                            .build()
+                    } else original.url
                 } else original.url
                 val builder = original.newBuilder().url(reqUrl)
                 val token = sessionStore.cachedToken
                 if (!token.isNullOrBlank()) {
                     builder.header("Authorization", "Bearer $token")
                 }
-                chain.proceed(builder.build())
+                val response = chain.proceed(builder.build())
+                if (!token.isNullOrBlank()) {
+                    sessionExpiryHandler.notifyIfExpired(original.url.encodedPath, response.code)
+                }
+                response
             }
             .addInterceptor(logging)
             .build()

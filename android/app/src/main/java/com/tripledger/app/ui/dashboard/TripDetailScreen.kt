@@ -443,6 +443,7 @@ fun TripDetailScreen(
                         participantCount = activeMembers.size,
                         computed = computed,
                         tripBudgetPaise = trip?.budgetPaise,
+                        personalBudgetPaise = trip?.myPersonalBudgetPaise,
                         personalTotalPaise = personalExpenses.sumOf { if (it.isRefund) -it.totalAmountPaise else it.totalAmountPaise },
                         ticketCount = tickets.size,
                         stopsCovered = stops.count { it.isCovered },
@@ -866,6 +867,7 @@ private fun TripHomeTab(
     participantCount: Int,
     computed: TripComputedState,
     tripBudgetPaise: Long?,
+    personalBudgetPaise: Long?,
     personalTotalPaise: Long,
     ticketCount: Int,
     stopsCovered: Int,
@@ -880,8 +882,7 @@ private fun TripHomeTab(
     onGoToSplit: () -> Unit
 ) {
     val myNet = computed.balances.firstOrNull { it.userId == myUserId }?.netBalancePaise ?: 0L
-    val mySharedShare = computed.balances.firstOrNull { it.userId == myUserId }?.sharePaise ?: 0L
-    val spent = mySharedShare + personalTotalPaise
+    val spent = computed.totalActualExpensesPaise
     val remaining = tripBudgetPaise?.let { it - spent }
     val progress = tripBudgetPaise?.let { (spent.toFloat() / it.toFloat()).coerceIn(0f, 1f) } ?: 0f
 
@@ -902,9 +903,9 @@ private fun TripHomeTab(
                     Column {
                         Text(
                             when {
-                                remaining == null -> "Spent so far"
-                                remaining < 0L -> "Over budget by"
-                                else -> "Left in budget"
+                                remaining == null -> "Group spent so far"
+                                remaining < 0L -> "Group budget over by"
+                                else -> "Group budget left"
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = Color.White.copy(alpha = 0.82f)
@@ -929,21 +930,14 @@ private fun TripHomeTab(
                                 modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(99.dp))
                             )
                             Spacer(Modifier.height(4.dp))
-                            val breakdown = when {
-                                mySharedShare > 0L && personalTotalPaise > 0L ->
-                                    " (${FinanceEngine.formatPaise(mySharedShare)} group + ${FinanceEngine.formatPaise(personalTotalPaise)} just me)"
-                                personalTotalPaise > 0L -> " (just me)"
-                                mySharedShare > 0L -> " (your group share)"
-                                else -> ""
-                            }
                             Text(
-                                "${FinanceEngine.formatPaise(spent)} of ${FinanceEngine.formatPaise(tripBudgetPaise)}$breakdown",
+                                "${FinanceEngine.formatPaise(spent)} of ${FinanceEngine.formatPaise(tripBudgetPaise)} (shared)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.85f)
                             )
                         } else if (isOrganizer) {
                             TextButton(onClick = onSetTripBudget, contentPadding = PaddingValues(0.dp)) {
-                                Text("Set a budget →", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                Text("Set group budget →", color = Color.White, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -963,7 +957,11 @@ private fun TripHomeTab(
                         Column(horizontalAlignment = Alignment.End, modifier = Modifier.clickable { onOpenTool("wallet") }) {
                             Text("Just me", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.78f))
                             Text(
-                                FinanceEngine.formatPaise(personalTotalPaise),
+                                if (personalBudgetPaise != null) {
+                                    "${FinanceEngine.formatPaise(personalTotalPaise)} / ${FinanceEngine.formatPaise(personalBudgetPaise)}"
+                                } else {
+                                    FinanceEngine.formatPaise(personalTotalPaise)
+                                },
                                 style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                                 color = Color.White
                             )

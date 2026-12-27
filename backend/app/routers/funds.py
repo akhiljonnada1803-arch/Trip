@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.audit import record_audit
-from app.db import get_db
+from app.db import for_update, get_db
 from app.models import Contribution, FundTransaction, Trip, TripFund, User, new_uuid
 from app.schemas import (
     FundContributionRequest,
@@ -24,8 +24,9 @@ from app.services import (
 router = APIRouter(prefix="/trips/{trip_id}/fund", tags=["funds"])
 
 
-def _get_or_404_fund(db: Session, trip_id: str) -> TripFund:
-    fund = db.query(TripFund).filter(TripFund.trip_id == trip_id).first()
+def _get_or_404_fund(db: Session, trip_id: str, *, lock: bool = False) -> TripFund:
+    q = db.query(TripFund).filter(TripFund.trip_id == trip_id)
+    fund = (for_update(db, q) if lock else q).first()
     if not fund:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -150,7 +151,7 @@ def record_provider_payment(
     db: Session = Depends(get_db),
 ) -> FundTransactionOut:
     require_trip_organizer(db, trip_id, user.id)
-    fund = _get_or_404_fund(db, trip_id)
+    fund = _get_or_404_fund(db, trip_id, lock=True)
     if payload.idempotency_key:
         existing = db.query(FundTransaction).filter(
             FundTransaction.idempotency_key == payload.idempotency_key
@@ -204,7 +205,7 @@ def record_fund_refund(
     db: Session = Depends(get_db),
 ) -> FundTransactionOut:
     require_trip_organizer(db, trip_id, user.id)
-    fund = _get_or_404_fund(db, trip_id)
+    fund = _get_or_404_fund(db, trip_id, lock=True)
     if payload.idempotency_key:
         existing = db.query(FundTransaction).filter(
             FundTransaction.idempotency_key == payload.idempotency_key
@@ -214,10 +215,13 @@ def record_fund_refund(
 
     related = None
     if payload.related_tx_id:
-        related = db.query(FundTransaction).filter(
-            FundTransaction.id == payload.related_tx_id,
-            FundTransaction.fund_id == fund.id,
-            FundTransaction.tx_type == "provider_payment",
+        related = for_update(
+            db,
+            db.query(FundTransaction).filter(
+                FundTransaction.id == payload.related_tx_id,
+                FundTransaction.fund_id == fund.id,
+                FundTransaction.tx_type == "provider_payment",
+            ),
         ).first()
         if not related:
             raise HTTPException(
