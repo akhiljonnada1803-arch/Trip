@@ -1016,12 +1016,13 @@ private fun TripHomeTab(
                             )
                         }
                         Column(horizontalAlignment = Alignment.End, modifier = Modifier.clickable { onOpenTool("wallet") }) {
-                            Text("Just me", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.78f))
+                            val mySharedShare = computed.balances.firstOrNull { it.userId == myUserId }?.sharePaise ?: 0L
+                            Text("My spend", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.78f))
                             Text(
                                 if (personalBudgetPaise != null) {
-                                    "${FinanceEngine.formatPaise(personalTotalPaise)} / ${FinanceEngine.formatPaise(personalBudgetPaise)}"
+                                    "${FinanceEngine.formatPaise(mySharedShare)} / ${FinanceEngine.formatPaise(personalBudgetPaise)}"
                                 } else {
-                                    FinanceEngine.formatPaise(personalTotalPaise)
+                                    FinanceEngine.formatPaise(mySharedShare)
                                 },
                                 style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                                 color = Color.White
