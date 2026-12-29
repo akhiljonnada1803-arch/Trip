@@ -42,7 +42,8 @@ object AppModule {
                 TripLedgerDatabase.MIGRATION_4_5,
                 TripLedgerDatabase.MIGRATION_5_6,
                 TripLedgerDatabase.MIGRATION_6_7,
-                TripLedgerDatabase.MIGRATION_7_8
+                TripLedgerDatabase.MIGRATION_7_8,
+                TripLedgerDatabase.MIGRATION_8_9
             )
             .build()
 
@@ -58,8 +59,9 @@ object AppModule {
             redactHeader("Cookie")
         }
         return OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
             .addInterceptor { chain ->
                 val original = chain.request()
                 // Only allow overriding base URL dynamically in debug builds.

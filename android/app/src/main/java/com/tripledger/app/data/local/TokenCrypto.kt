@@ -19,9 +19,11 @@ class TokenCrypto(
 ) {
     fun encrypt(plainText: String): String {
         val key = keyProvider()
-        val iv = ByteArray(IV_LENGTH_BYTES).also { SecureRandom().nextBytes(it) }
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_LENGTH_BITS, iv))
+        // Android Keystore enforces setRandomizedEncryptionRequired(true) and rejects caller-provided IVs.
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val iv = cipher.iv
+        require(iv.size == IV_LENGTH_BYTES) { "Unexpected GCM IV length: ${iv.size}" }
         val encrypted = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
         val combined = ByteArray(iv.size + encrypted.size)
         System.arraycopy(iv, 0, combined, 0, iv.size)

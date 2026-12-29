@@ -203,6 +203,16 @@ interface TripLedgerApi {
         @Body body: SettlementConfirmDto
     ): SettlementDto
 
+    // Google Drive OAuth
+    @POST("trips/{tripId}/drive/connect-url")
+    suspend fun createDriveConnectUrl(@Path("tripId") tripId: String): DriveConnectUrlDto
+
+    @GET("trips/{tripId}/drive/status")
+    suspend fun getDriveStatus(@Path("tripId") tripId: String): DriveConnectionStatusDto
+
+    @DELETE("trips/{tripId}/drive")
+    suspend fun disconnectDrive(@Path("tripId") tripId: String): Map<String, Any>
+
     // Trip Memories
     @POST("trips/{tripId}/memories/upload-url")
     suspend fun requestMemoryUploadUrl(

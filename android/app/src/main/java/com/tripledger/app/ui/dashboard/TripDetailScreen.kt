@@ -136,6 +136,14 @@ fun TripDetailScreen(
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0=Trip, 1=Spends, 2=Split, 3=Moments
     var activeTool by remember { mutableStateOf<String?>(null) } // wallet | tickets | stops | members | reports
+
+    androidx.activity.compose.BackHandler(enabled = activeTool != null || selectedTab != 0) {
+        if (activeTool != null) {
+            activeTool = null
+        } else {
+            selectedTab = 0
+        }
+    }
     var expenseScopeFilter by remember { mutableStateOf("all") }
     var showTripSwitcher by remember { mutableStateOf(false) }
 
@@ -398,6 +406,8 @@ fun TripDetailScreen(
                     tickets = tickets,
                     myUserId = myUserId,
                     isOrganizer = isOrganizer,
+                    driveConnected = ui.driveStatus?.connected,
+                    resolveMediaUrl = vm::resolveMediaUrl,
                     onAddTicket = { showAddTicketDialog = true },
                     onRefreshUrl = vm::refreshTicketUrl,
                     onFetchPdfBytes = vm::fetchTicketPdfBytes,
@@ -417,7 +427,8 @@ fun TripDetailScreen(
                         memoryTargetStopId = stopId
                         showAddMemoryDialog = true
                     },
-                    onRefreshMemoryUrl = vm::refreshMemoryUrl
+                    onRefreshMemoryUrl = vm::refreshMemoryUrl,
+                    resolveMediaUrl = vm::resolveMediaUrl
                 )
                 "members" -> MembersTab(
                     members = members,
@@ -482,6 +493,8 @@ fun TripDetailScreen(
                         stops = stops,
                         myUserId = myUserId,
                         isOrganizer = isOrganizer,
+                        driveConnected = ui.driveStatus?.connected,
+                        resolveMediaUrl = vm::resolveMediaUrl,
                         onAddMemory = { memoryTargetStopId = null; showAddMemoryDialog = true },
                         onRefreshUrl = vm::refreshMemoryUrl,
                         onDeleteMemory = vm::deleteMemory
@@ -556,6 +569,54 @@ fun TripDetailScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DatePickerField(startDate, { startDate = it }, "Start", Modifier.weight(1f))
                         DatePickerField(endDate, { endDate = it }, "End", Modifier.weight(1f))
+                    }
+                    if (isOrganizer) {
+                        val ctx = androidx.compose.ui.platform.LocalContext.current
+                        val ds = ui.driveStatus
+                        Spacer(Modifier.height(4.dp))
+                        Text("Google Drive Storage", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = if (ds?.connected == true) {
+                                "Connected${ds.googleEmail?.let { " as $it" }.orEmpty()}"
+                            } else {
+                                "Not connected — connect to enable photos & ticket PDFs."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (ds?.connected == true) {
+                                OutlinedButton(onClick = { vm.disconnectGoogleDrive() }) {
+                                    Text("Disconnect Drive")
+                                }
+                            } else {
+                                OutlinedButton(onClick = {
+                                    vm.connectGoogleDrive { authUrl ->
+                                        runCatching {
+                                            ctx.startActivity(
+                                                android.content.Intent(
+                                                    android.content.Intent.ACTION_VIEW,
+                                                    android.net.Uri.parse(authUrl)
+                                                )
+                                            )
+                                        }
+                                    }
+                                }) {
+                                    Text("Connect Google Drive")
+                                }
+                            }
+                        }
+                    }
+                    if (isOrganizer) {
+                        Spacer(Modifier.height(4.dp))
+                        TextButton(
+                            onClick = {
+                                showEditTripDialog = false
+                                showDeleteTripDialog = true
+                            }
+                        ) {
+                            Text("Delete this trip", color = CoralNegative)
+                        }
                     }
                 }
             },

@@ -26,11 +26,18 @@ val hasReleaseSigning = !releaseStoreFile.isNullOrBlank() &&
     !releaseKeyAlias.isNullOrBlank() &&
     !releaseKeyPassword.isNullOrBlank()
 
-// Placeholder until real Vercel HTTPS domain is deployed; override with -PPROD_API_URL=https://... or env var.
+// Deployed Vercel HTTPS domain; overridable with -PPROD_API_URL / TRIPLEDGER_PROD_API_URL.
 val prodApiUrlRaw = (project.findProperty("PROD_API_URL") as String?
     ?: System.getenv("TRIPLEDGER_PROD_API_URL")
-    ?: "https://REPLACE-WITH-YOUR-VERCEL-DOMAIN.vercel.app/").trim()
+    ?: "https://tripledger-api.vercel.app/").trim()
 val prodApiUrl = if (prodApiUrlRaw.endsWith("/")) prodApiUrlRaw else "$prodApiUrlRaw/"
+
+// Debug defaults to production HTTPS so physical phones work immediately.
+// Override locally with -PDEBUG_API_URL=http://10.0.2.2:8000/ or TRIPLEDGER_DEBUG_API_URL.
+val debugApiUrlRaw = (project.findProperty("DEBUG_API_URL") as String?
+    ?: System.getenv("TRIPLEDGER_DEBUG_API_URL")
+    ?: prodApiUrl).trim()
+val debugApiUrl = if (debugApiUrlRaw.endsWith("/")) debugApiUrlRaw else "$debugApiUrlRaw/"
 
 android {
     namespace = "com.tripledger.app"
@@ -62,8 +69,8 @@ android {
 
     buildTypes {
         debug {
-            // Emulator host loopback default; editable in-app under Server Settings in debug builds only.
-            buildConfigField("String", "DEFAULT_BASE_URL", "\"http://10.0.2.2:8000/\"")
+            // Defaults to https://tripledger-api.vercel.app/; override via -PDEBUG_API_URL for local dev.
+            buildConfigField("String", "DEFAULT_BASE_URL", "\"$debugApiUrl\"")
         }
         release {
             isMinifyEnabled = false

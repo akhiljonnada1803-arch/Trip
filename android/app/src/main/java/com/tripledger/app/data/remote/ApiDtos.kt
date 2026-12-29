@@ -547,6 +547,23 @@ data class MediaUploadUrlResponseDto(
     @SerializedName("expires_at") val expiresAt: String
 )
 
+// --- Google Drive OAuth ---
+
+data class DriveConnectUrlDto(
+    @SerializedName("auth_url") val authUrl: String,
+    @SerializedName("expires_at") val expiresAt: String
+)
+
+data class DriveConnectionStatusDto(
+    @SerializedName("trip_id") val tripId: String,
+    val connected: Boolean,
+    val status: String,
+    @SerializedName("google_email") val googleEmail: String? = null,
+    @SerializedName("organizer_id") val organizerId: String? = null,
+    @SerializedName("connected_at") val connectedAt: String? = null,
+    @SerializedName("updated_at") val updatedAt: String? = null
+)
+
 data class MediaDownloadUrlResponseDto(
     val id: String,
     @SerializedName("download_url") val downloadUrl: String,
@@ -562,6 +579,7 @@ data class TripMemoryCreateDto(
     val place: String? = null,
     @SerializedName("stop_id") val stopId: String? = null,
     @SerializedName("memory_date") val memoryDate: String,
+    @SerializedName("drive_file_id") val driveFileId: String? = null,
     @SerializedName("object_path") val objectPath: String? = null,
     @SerializedName("file_size_bytes") val fileSizeBytes: Long? = null,
     @SerializedName("original_filename") val originalFilename: String? = null,
@@ -579,6 +597,8 @@ data class TripMemoryDto(
     val caption: String,
     val place: String? = null,
     @SerializedName("memory_date") val memoryDate: String,
+    @SerializedName("storage_provider") val storageProvider: String? = null,
+    @SerializedName("drive_file_id") val driveFileId: String? = null,
     @SerializedName("object_path") val objectPath: String? = null,
     @SerializedName("file_size_bytes") val fileSizeBytes: Long? = null,
     @SerializedName("original_filename") val originalFilename: String? = null,
@@ -601,6 +621,7 @@ data class TripTicketCreateDto(
     @SerializedName("travel_date") val travelDate: String,
     @SerializedName("travel_time") val travelTime: String? = null,
     val notes: String? = null,
+    @SerializedName("drive_file_id") val driveFileId: String? = null,
     @SerializedName("object_path") val objectPath: String? = null,
     @SerializedName("file_size_bytes") val fileSizeBytes: Long? = null,
     @SerializedName("original_filename") val originalFilename: String? = null,
@@ -620,6 +641,8 @@ data class TripTicketDto(
     @SerializedName("travel_date") val travelDate: String,
     @SerializedName("travel_time") val travelTime: String? = null,
     val notes: String? = null,
+    @SerializedName("storage_provider") val storageProvider: String? = null,
+    @SerializedName("drive_file_id") val driveFileId: String? = null,
     @SerializedName("object_path") val objectPath: String? = null,
     @SerializedName("file_size_bytes") val fileSizeBytes: Long? = null,
     @SerializedName("original_filename") val originalFilename: String? = null,

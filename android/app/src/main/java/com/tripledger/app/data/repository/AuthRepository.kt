@@ -1,8 +1,10 @@
 package com.tripledger.app.data.repository
 
+import android.content.Context
 import com.google.gson.Gson
 import com.tripledger.app.data.local.SessionStore
 import com.tripledger.app.data.local.TripLedgerDatabase
+import com.tripledger.app.data.remote.DriveMediaHelper
 import com.tripledger.app.data.remote.LoginDto
 import com.tripledger.app.data.remote.RecoverDto
 import com.tripledger.app.data.remote.RecoverResponseDto
@@ -11,6 +13,7 @@ import com.tripledger.app.data.remote.ResetPasswordDto
 import com.tripledger.app.data.remote.SessionExpiryHandler
 import com.tripledger.app.data.remote.TripLedgerApi
 import com.tripledger.app.data.remote.UserUpdateDto
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,6 +25,7 @@ import javax.inject.Singleton
 
 @Singleton
 class AuthRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val api: TripLedgerApi,
     private val sessionStore: SessionStore,
     private val db: TripLedgerDatabase,
@@ -72,10 +76,15 @@ class AuthRepository @Inject constructor(
         clearLocalSessionAndCache()
     }
 
-    /** Wipes encrypted auth token, saved trip pointer, and ALL cached Room tables off the main thread. */
+    /** Wipes encrypted auth token, saved trip pointer, cached media files, and ALL Room tables off the main thread. */
     suspend fun clearLocalSessionAndCache() = withContext(Dispatchers.IO) {
         sessionStore.clearAuth()
         db.clearAllTables()
+        runCatching { DriveMediaHelper.clearMediaCache(context.cacheDir) }
+        runCatching {
+            val coilDir = context.cacheDir.resolve("tripledger_media_coil")
+            if (coilDir.exists()) coilDir.deleteRecursively()
+        }
     }
 }
 

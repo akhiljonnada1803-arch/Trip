@@ -367,7 +367,9 @@ def test_drive_ticket_range_download_2mb_cap_and_416(client, monkeypatch):
     )
     assert r416.status_code == 416
 
-    # Token refresh 401 marks Drive connection as error
+    # Token refresh 401 marks Drive connection as error (simulate cache expiry first)
+    from app.routers.drive import _invalidate_drive_token_cache
+    _invalidate_drive_token_cache(trip_id)
     fake.fail_refresh_401 = True
     assert client.get(f"/trips/{trip_id}/tickets/{tid}/content", headers=org_headers).status_code == 401
     st = client.get(f"/trips/{trip_id}/drive/status", headers=org_headers).json()

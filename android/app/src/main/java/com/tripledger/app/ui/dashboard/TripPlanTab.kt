@@ -87,7 +87,8 @@ fun TripPlanTab(
     onMoveStop: (String, String) -> Unit,
     onDeleteStop: (TripStopEntity) -> Unit,
     onAddPicForStop: (String) -> Unit,
-    onRefreshMemoryUrl: (MemoryEntity) -> Unit
+    onRefreshMemoryUrl: (MemoryEntity) -> Unit,
+    resolveMediaUrl: (String) -> String = { it }
 ) {
     var previewBitmap by remember { mutableStateOf<Pair<Bitmap, String>?>(null) }
     var previewUrl by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -325,16 +326,21 @@ fun TripPlanTab(
                             }
                             stopPics.forEach { mem ->
                                 if (!mem.downloadUrl.isNullOrBlank()) {
+                                    val resolvedUrl = resolveMediaUrl(mem.downloadUrl)
                                     AsyncImage(
-                                        model = mem.downloadUrl,
+                                        model = resolvedUrl,
                                         contentDescription = mem.caption,
                                         contentScale = ContentScale.Crop,
-                                        onError = { onRefreshMemoryUrl(mem) },
+                                        onError = {
+                                            if (mem.objectPath != null && mem.storageProvider != "google_drive") {
+                                                onRefreshMemoryUrl(mem)
+                                            }
+                                        },
                                         modifier = Modifier
                                             .size(44.dp)
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(MaterialTheme.colorScheme.surfaceVariant)
-                                            .clickable { previewUrl = mem.downloadUrl to mem.caption }
+                                            .clickable { previewUrl = resolvedUrl to mem.caption }
                                     )
                                 } else {
                                     val thumb = remember(mem.photoBase64) {

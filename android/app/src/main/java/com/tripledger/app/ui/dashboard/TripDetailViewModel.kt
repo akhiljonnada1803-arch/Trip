@@ -19,6 +19,8 @@ import com.tripledger.app.data.remote.AdvanceAllocationDto
 import com.tripledger.app.data.remote.AuditLogDto
 import com.tripledger.app.data.remote.CommitmentParticipantDto
 import com.tripledger.app.data.remote.CommitmentParticipantInputDto
+import com.tripledger.app.data.remote.DriveCallbackBus
+import com.tripledger.app.data.remote.DriveConnectionStatusDto
 import com.tripledger.app.data.remote.ExpensePayerDto
 import com.tripledger.app.data.remote.ExpensePayerInputDto
 import com.tripledger.app.data.remote.ExpenseShareDto
@@ -65,7 +67,8 @@ data class TripDetailUiState(
     val invitations: List<InvitationDto> = emptyList(),
     val groupReport: GroupReportDto? = null,
     val individualReport: IndividualReportDto? = null,
-    val auditLogs: List<AuditLogDto> = emptyList()
+    val auditLogs: List<AuditLogDto> = emptyList(),
+    val driveStatus: DriveConnectionStatusDto? = null
 )
 
 @HiltViewModel
@@ -145,6 +148,14 @@ class TripDetailViewModel @Inject constructor(
 
     init {
         viewModelScope.launch { sessionStore.saveLastTripId(tripId) }
+        viewModelScope.launch {
+            DriveCallbackBus.events.collect { event ->
+                if (event.tripId == tripId) {
+                    // Always verify Drive status with FastAPI; never trust deep-link query params alone.
+                    refreshDriveStatus(showConfirmation = true)
+                }
+            }
+        }
         refreshAll()
     }
 
@@ -164,21 +175,68 @@ class TripDetailViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(loading = true, error = null) }
             tripRepo.enqueueSync()
-            tripRepo.refreshTripBundle(tripId)
-                .onFailure { e -> _uiState.update { it.copy(error = "Showing cached data: ${e.message}") } }
-            loadExtras()
+            // Run primary bundle and secondary reports/status in parallel instead of a 15-call waterfall.
+            val bundleJob = launch {
+                tripRepo.refreshTripBundle(tripId)
+                    .onFailure { e -> _uiState.update { it.copy(error = "Showing cached data: ${e.message}") } }
+            }
+            val extrasJob = launch { loadExtras() }
+            bundleJob.join()
+            extrasJob.join()
             _uiState.update { it.copy(loading = false) }
         }
     }
 
-    private suspend fun loadExtras() {
-        tripRepo.getGroupReport(tripId).onSuccess { r -> _uiState.update { it.copy(groupReport = r) } }
-        tripRepo.getIndividualReport(tripId, null).onSuccess { r -> _uiState.update { it.copy(individualReport = r) } }
-        tripRepo.getAuditLogs(tripId).onSuccess { l -> _uiState.update { it.copy(auditLogs = l) } }
+    private suspend fun loadExtras() = kotlinx.coroutines.coroutineScope {
+        launch { tripRepo.getAuditLogs(tripId).onSuccess { l -> _uiState.update { it.copy(auditLogs = l) } } }
+        launch { tripRepo.getDriveStatus(tripId).onSuccess { ds -> _uiState.update { it.copy(driveStatus = ds) } } }
         if (trip.value?.role == "organizer") {
-            tripRepo.listInvitations(tripId).onSuccess { i -> _uiState.update { it.copy(invitations = i) } }
+            launch { tripRepo.listInvitations(tripId).onSuccess { i -> _uiState.update { it.copy(invitations = i) } } }
+        }
+        // Load heavier reports lazily in background without blocking main spinner.
+        viewModelScope.launch {
+            tripRepo.getGroupReport(tripId).onSuccess { r -> _uiState.update { it.copy(groupReport = r) } }
+        }
+        viewModelScope.launch {
+            tripRepo.getIndividualReport(tripId, null).onSuccess { r -> _uiState.update { it.copy(individualReport = r) } }
         }
     }
+
+    fun refreshDriveStatus(showConfirmation: Boolean = false) {
+        viewModelScope.launch {
+            tripRepo.getDriveStatus(tripId)
+                .onSuccess { ds ->
+                    _uiState.update {
+                        it.copy(
+                            driveStatus = ds,
+                            info = if (showConfirmation && ds.connected) "Google Drive connected!" else it.info
+                        )
+                    }
+                }
+                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+        }
+    }
+
+    fun connectGoogleDrive(onOpenAuthUrl: (String) -> Unit) {
+        viewModelScope.launch {
+            tripRepo.createDriveConnectUrl(tripId)
+                .onSuccess { dto -> onOpenAuthUrl(dto.authUrl) }
+                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+        }
+    }
+
+    fun disconnectGoogleDrive() {
+        viewModelScope.launch {
+            tripRepo.disconnectDrive(tripId)
+                .onSuccess {
+                    _uiState.update { it.copy(info = "Google Drive disconnected.") }
+                    refreshDriveStatus()
+                }
+                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+        }
+    }
+
+    fun resolveMediaUrl(url: String): String = tripRepo.resolveMediaUrl(url)
 
     fun loadInvitations() {
         viewModelScope.launch {
@@ -577,7 +635,12 @@ class TripDetailViewModel @Inject constructor(
                 _uiState.update { it.copy(error = "Could not get PDF download link.") }
                 return@launch
             }
-            tripRepo.downloadBinary(url)
+            tripRepo.downloadBinary(
+                downloadUrl = url,
+                tripId = tripId,
+                entityId = ticket.id,
+                expectedSizeBytes = ticket.fileSizeBytes
+            )
                 .onSuccess(onReady)
                 .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
         }

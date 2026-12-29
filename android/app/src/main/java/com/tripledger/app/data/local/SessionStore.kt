@@ -85,6 +85,12 @@ class SessionStore @Inject constructor(
             clearAuth()
         }
 
+        // Clear stale local loopback URL overrides saved by older debug installs when the build targets HTTPS.
+        val savedUrl = prefs[Keys.BASE_URL]
+        if (BuildConfig.DEFAULT_BASE_URL.startsWith("https://") && isLocalLoopbackUrl(savedUrl)) {
+            context.dataStore.edit { it.remove(Keys.BASE_URL) }
+        }
+
         val s = sessionFlow.first()
         cachedToken = s.token
         cachedBaseUrl = s.baseUrl
@@ -138,7 +144,20 @@ class SessionStore @Inject constructor(
     companion object {
         fun normalizeUrl(raw: String): String {
             val trimmed = raw.trim().ifEmpty { BuildConfig.DEFAULT_BASE_URL }
-            return if (trimmed.endsWith("/")) trimmed else "$trimmed/"
+            val withScheme = if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
+                trimmed
+            } else {
+                "https://$trimmed"
+            }
+            return if (withScheme.endsWith("/")) withScheme else "$withScheme/"
+        }
+
+        fun isLocalLoopbackUrl(raw: String?): Boolean {
+            if (raw.isNullOrBlank()) return false
+            val lower = raw.trim().lowercase()
+            return lower.startsWith("http://10.0.2.2") ||
+                lower.startsWith("http://127.0.0.1") ||
+                lower.startsWith("http://localhost")
         }
     }
 }

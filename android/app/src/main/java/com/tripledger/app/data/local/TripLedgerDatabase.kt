@@ -19,7 +19,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TicketEntity::class,
         TripStopEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class TripLedgerDatabase : RoomDatabase() {
@@ -176,6 +176,15 @@ abstract class TripLedgerDatabase : RoomDatabase() {
                     db.execSQL("ALTER TABLE $table ADD COLUMN fileSizeBytes INTEGER")
                     db.execSQL("ALTER TABLE $table ADD COLUMN originalFilename TEXT")
                     db.execSQL("ALTER TABLE $table ADD COLUMN storageStatus TEXT")
+                }
+            }
+        }
+
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                for (table in listOf("trip_memories", "trip_tickets")) {
+                    db.execSQL("ALTER TABLE $table ADD COLUMN storageProvider TEXT")
+                    db.execSQL("ALTER TABLE $table ADD COLUMN driveFileId TEXT")
                 }
             }
         }

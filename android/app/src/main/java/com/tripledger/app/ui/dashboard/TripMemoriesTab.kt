@@ -79,6 +79,8 @@ fun TripMemoriesTab(
     stops: List<TripStopEntity>,
     myUserId: String,
     isOrganizer: Boolean,
+    driveConnected: Boolean? = null,
+    resolveMediaUrl: (String) -> String = { it },
     onAddMemory: () -> Unit,
     onRefreshUrl: (MemoryEntity) -> Unit,
     onDeleteMemory: (MemoryEntity) -> Unit
@@ -96,6 +98,21 @@ fun TripMemoriesTab(
     }
 
     LazyColumn(contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (driveConnected == false) {
+            item {
+                ModernCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = if (isOrganizer) {
+                            "Connect Google Drive in Edit Trip to upload trip photos."
+                        } else {
+                            "The trip organizer needs to connect Google Drive before photos can be uploaded."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
         if (stopsWithMemories.isNotEmpty()) {
             item {
                 Row(
@@ -165,18 +182,24 @@ fun TripMemoriesTab(
                         StatusPill(stTitle, PineTealContainer, PineTeal)
                     }
                     if (!mem.downloadUrl.isNullOrBlank()) {
+                        val resolvedUrl = resolveMediaUrl(mem.downloadUrl)
                         Spacer(Modifier.height(12.dp))
                         AsyncImage(
-                            model = mem.downloadUrl,
+                            model = resolvedUrl,
                             contentDescription = mem.caption,
                             contentScale = ContentScale.Crop,
-                            onError = { onRefreshUrl(mem) },
+                            onError = { state ->
+                                android.util.Log.e("TripLedgerMedia", "Memory image load failed for ${mem.id} ($resolvedUrl)", state.result.throwable)
+                                if (mem.objectPath != null && mem.storageProvider != "google_drive") {
+                                    onRefreshUrl(mem)
+                                }
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(220.dp)
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable { previewUrl = mem.downloadUrl to mem.caption }
+                                .clickable { previewUrl = resolvedUrl to mem.caption }
                         )
                     } else if (legacyBmp != null) {
                         Spacer(Modifier.height(12.dp))

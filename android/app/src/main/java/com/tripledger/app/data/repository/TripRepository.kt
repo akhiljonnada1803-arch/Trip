@@ -1,5 +1,6 @@
 package com.tripledger.app.data.repository
 
+import android.content.Context
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
@@ -7,11 +8,13 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import com.tripledger.app.BuildConfig
 import com.tripledger.app.data.local.CommitmentEntity
 import com.tripledger.app.data.local.ContributionEntity
 import com.tripledger.app.data.local.ExpenseEntity
 import com.tripledger.app.data.local.MemoryEntity
 import com.tripledger.app.data.local.PendingSyncOpEntity
+import com.tripledger.app.data.local.SessionStore
 import com.tripledger.app.data.local.SettlementEntity
 import com.tripledger.app.data.local.TicketEntity
 import com.tripledger.app.data.local.TripEntity
@@ -30,6 +33,12 @@ import com.tripledger.app.data.remote.CommitmentStatusDto
 import com.tripledger.app.data.remote.ContributionCreateDto
 import com.tripledger.app.data.remote.ContributionDto
 import com.tripledger.app.data.remote.ContributionRefundDto
+import com.tripledger.app.data.remote.DRIVE_RANGE_CHUNK_BYTES
+import com.tripledger.app.data.remote.DriveConnectUrlDto
+import com.tripledger.app.data.remote.DriveConnectionStatusDto
+import com.tripledger.app.data.remote.DriveMediaHelper
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.ByteArrayOutputStream
 import com.tripledger.app.data.remote.ExpenseConvertScopeDto
 import com.tripledger.app.data.remote.ExpenseCreateDto
 import com.tripledger.app.data.remote.ExpenseDto
@@ -77,6 +86,8 @@ import com.tripledger.app.data.sync.SyncWorker
 import com.tripledger.app.domain.ShareAllocation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -96,10 +107,13 @@ data class UploadMediaFile(
 
 @Singleton
 class TripRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val api: TripLedgerApi,
     private val db: TripLedgerDatabase,
     private val workManager: WorkManager,
     private val gson: Gson,
+    private val sessionStore: SessionStore,
+    private val authClient: OkHttpClient,
     @Named("storage") private val storageClient: OkHttpClient
 ) {
     fun observeTrips(): Flow<List<TripEntity>> = db.tripDao().observeTrips()
@@ -181,48 +195,43 @@ class TripRepository @Inject constructor(
     }.recoverCatching { throw readableError(it, gson) }
 
     suspend fun refreshTripBundle(tripId: String): Result<Unit> = runCatching {
-        val dash = api.getDashboard(tripId)
-        db.tripDao().upsert(dash.trip.toEntity())
+        coroutineScope {
+            val dashDef = async { api.getDashboard(tripId) }
+            val membersDef = async { api.listMembers(tripId).map { it.toEntity() } }
+            val expensesDef = async { api.listExpenses(tripId).map { it.toEntity(gson) } }
+            val settlementsDef = async { api.listSettlements(tripId).map { it.toEntity() } }
+            val memoriesDef = async { api.listMemories(tripId).map { it.toEntity() } }
+            val ticketsDef = async { api.listTickets(tripId).map { it.toEntity() } }
+            val stopsDef = async { api.listStops(tripId).map { it.toEntity() } }
 
-        val members = api.listMembers(tripId).map { it.toEntity() }
-        db.memberDao().deleteForTrip(tripId)
-        db.memberDao().upsertAll(members)
+            val dash = dashDef.await()
+            val members = membersDef.await()
+            val remoteExpenses = expensesDef.await()
+            val settlements = settlementsDef.await()
+            val memories = memoriesDef.await()
+            val tickets = ticketsDef.await()
+            val stops = stopsDef.await()
 
-        val remoteExpenses = api.listExpenses(tripId).map { it.toEntity(gson) }
-        val pendingIds = db.pendingSyncDao().getAllEntityIds().toSet()
-        db.expenseDao().deleteSyncedForTrip(tripId)
-        db.expenseDao().upsertAll(remoteExpenses.filter { it.id !in pendingIds })
+            db.tripDao().upsert(dash.trip.toEntity())
+            db.memberDao().deleteForTrip(tripId)
+            db.memberDao().upsertAll(members)
 
-        val commitments = api.listCommitments(tripId).map { it.toEntity(gson) }
-        db.commitmentDao().deleteForTrip(tripId)
-        db.commitmentDao().upsertAll(commitments)
+            val pendingIds = db.pendingSyncDao().getAllEntityIds().toSet()
+            db.expenseDao().deleteSyncedForTrip(tripId)
+            db.expenseDao().upsertAll(remoteExpenses.filter { it.id !in pendingIds })
 
-        val contributions = api.listContributions(tripId).map { it.toEntity() }
-        db.contributionDao().deleteForTrip(tripId)
-        db.contributionDao().upsertAll(contributions)
+            db.settlementDao().deleteForTrip(tripId)
+            db.settlementDao().upsertAll(settlements)
 
-        val settlements = api.listSettlements(tripId).map { it.toEntity() }
-        db.settlementDao().deleteForTrip(tripId)
-        db.settlementDao().upsertAll(settlements)
+            db.memoryDao().deleteForTrip(tripId)
+            db.memoryDao().upsertAll(memories)
 
-        val fundResp = api.getTripFund(tripId)
-        if (fundResp.isSuccessful) {
-            fundResp.body()?.let { db.tripFundDao().upsert(it.toEntity(gson)) }
-        } else if (fundResp.code() == 404) {
-            db.tripFundDao().deleteForTrip(tripId)
+            db.ticketDao().deleteForTrip(tripId)
+            db.ticketDao().upsertAll(tickets)
+
+            db.tripStopDao().deleteForTrip(tripId)
+            db.tripStopDao().upsertAll(stops)
         }
-
-        val memories = api.listMemories(tripId).map { it.toEntity() }
-        db.memoryDao().deleteForTrip(tripId)
-        db.memoryDao().upsertAll(memories)
-
-        val tickets = api.listTickets(tripId).map { it.toEntity() }
-        db.ticketDao().deleteForTrip(tripId)
-        db.ticketDao().upsertAll(tickets)
-
-        val stops = api.listStops(tripId).map { it.toEntity() }
-        db.tripStopDao().deleteForTrip(tripId)
-        db.tripStopDao().upsertAll(stops)
         Unit
     }.recoverCatching { throw readableError(it, gson) }
 
@@ -660,7 +669,28 @@ class TripRepository @Inject constructor(
         api.getAuditLogs(tripId)
     }.recoverCatching { throw readableError(it, gson) }
 
-    private suspend fun putBinaryToSignedUrl(uploadUrl: String, bytes: ByteArray, mimeType: String) =
+    // --- Google Drive OAuth ---
+
+    suspend fun getDriveStatus(tripId: String): Result<DriveConnectionStatusDto> = runCatching {
+        api.getDriveStatus(tripId)
+    }.recoverCatching { throw readableError(it, gson) }
+
+    suspend fun createDriveConnectUrl(tripId: String): Result<DriveConnectUrlDto> = runCatching {
+        api.createDriveConnectUrl(tripId)
+    }.recoverCatching { throw readableError(it, gson) }
+
+    suspend fun disconnectDrive(tripId: String): Result<Unit> = runCatching {
+        api.disconnectDrive(tripId)
+        Unit
+    }.recoverCatching { throw readableError(it, gson) }
+
+    fun resolveMediaUrl(downloadUrl: String): String {
+        val base = if (BuildConfig.DEBUG) sessionStore.cachedBaseUrl else BuildConfig.DEFAULT_BASE_URL
+        return DriveMediaHelper.resolveContentUrl(base, downloadUrl)
+    }
+
+    /** Direct PUT to Google Drive resumable upload session URI (no TripLedger JWT attached). */
+    private suspend fun putBinaryToDriveUploadUrl(uploadUrl: String, bytes: ByteArray, mimeType: String): String =
         withContext(Dispatchers.IO) {
             val req = Request.Builder()
                 .url(uploadUrl)
@@ -669,18 +699,108 @@ class TripRepository @Inject constructor(
                 .build()
             storageClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) {
-                    throw Exception("Cloud upload failed (HTTP ${resp.code}).")
+                    throw Exception("Google Drive upload failed (HTTP ${resp.code}).")
                 }
+                DriveMediaHelper.extractDriveFileId(resp.body?.string())
             }
         }
 
-    suspend fun downloadBinary(downloadUrl: String): Result<ByteArray> = runCatching {
+    /**
+     * Download authenticated media using 2 MB HTTP Range chunks, validating Content-Range and total length,
+     * and atomically caching the completed bytes in app-private storage.
+     */
+    suspend fun downloadBinary(
+        downloadUrl: String,
+        tripId: String? = null,
+        entityId: String? = null,
+        expectedSizeBytes: Long? = null
+    ): Result<ByteArray> = runCatching {
         withContext(Dispatchers.IO) {
-            val req = Request.Builder().url(downloadUrl).get().build()
-            storageClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) throw Exception("Cloud download failed (HTTP ${resp.code}).")
-                resp.body?.bytes() ?: throw Exception("Empty file received.")
+            val resolved = resolveMediaUrl(downloadUrl)
+            val cacheFile = if (!tripId.isNullOrBlank() && !entityId.isNullOrBlank()) {
+                val versionKey = expectedSizeBytes?.toString() ?: "v1"
+                DriveMediaHelper.mediaCacheFile(context.cacheDir, tripId, entityId, versionKey)
+            } else null
+
+            if (cacheFile != null && cacheFile.isFile && cacheFile.length() > 0L) {
+                if (expectedSizeBytes == null || cacheFile.length() == expectedSizeBytes) {
+                    return@withContext cacheFile.readBytes()
+                }
             }
+
+            val isApiProxy = resolved.contains("/trips/") && resolved.contains("/content")
+            if (!isApiProxy) {
+                // Legacy external signed URL path
+                val req = Request.Builder().url(resolved).get().build()
+                val bytes = storageClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw Exception("Cloud download failed (HTTP ${resp.code}).")
+                    resp.body?.bytes() ?: throw Exception("Empty file received.")
+                }
+                if (cacheFile != null) DriveMediaHelper.writeAtomicCacheFile(cacheFile, bytes)
+                return@withContext bytes
+            }
+
+            val out = ByteArrayOutputStream()
+            var offset = 0L
+            var totalSize: Long? = expectedSizeBytes?.takeIf { it > 0L }
+
+            while (true) {
+                val rangeEnd = if (totalSize != null) {
+                    DriveMediaHelper.nextRangeChunk(offset, totalSize, DRIVE_RANGE_CHUNK_BYTES).second
+                } else {
+                    offset + DRIVE_RANGE_CHUNK_BYTES - 1L
+                }
+                val req = Request.Builder()
+                    .url(resolved)
+                    .get()
+                    .header("Range", "bytes=$offset-$rangeEnd")
+                    .build()
+
+                val chunkBytes = authClient.newCall(req).execute().use { resp ->
+                    when (resp.code) {
+                        206 -> {
+                            val cr = DriveMediaHelper.parseContentRange(resp.header("Content-Range"))
+                            if (cr.start != offset) {
+                                throw Exception("Server returned unexpected range start.")
+                            }
+                            if (totalSize != null && cr.total != totalSize) {
+                                throw Exception("Server reported inconsistent file size.")
+                            }
+                            totalSize = cr.total
+                            val body = resp.body?.bytes() ?: throw Exception("Empty chunk received.")
+                            if (body.size.toLong() != cr.length) {
+                                throw Exception("Downloaded chunk was truncated.")
+                            }
+                            body
+                        }
+                        200 -> {
+                            val body = resp.body?.bytes() ?: throw Exception("Empty file received.")
+                            if (offset != 0L) throw Exception("Server ignored Range header on non-zero offset.")
+                            totalSize = body.size.toLong()
+                            body
+                        }
+                        401 -> throw Exception("Session expired. Please log in again.")
+                        403 -> throw Exception("You do not have access to this file.")
+                        404 -> throw Exception("File not found.")
+                        416 -> throw Exception("Requested file range could not be satisfied.")
+                        503 -> throw Exception("Google Drive is disconnected for this trip.")
+                        else -> throw Exception("Cloud download failed (HTTP ${resp.code}).")
+                    }
+                }
+                out.write(chunkBytes)
+                offset += chunkBytes.size.toLong()
+                if (totalSize != null && offset >= totalSize!!) break
+                if (chunkBytes.isEmpty()) break
+            }
+
+            val finalBytes = out.toByteArray()
+            if (totalSize != null && finalBytes.size.toLong() != totalSize) {
+                throw Exception("Downloaded file size did not match expected size.")
+            }
+            if (cacheFile != null) {
+                DriveMediaHelper.writeAtomicCacheFile(cacheFile, finalBytes)
+            }
+            finalBytes
         }
     }.recoverCatching { throw readableError(it, gson) }
 
@@ -701,7 +821,7 @@ class TripRepository @Inject constructor(
                     fileSizeBytes = media.bytes.size.toLong()
                 )
             )
-            putBinaryToSignedUrl(auth.uploadUrl, media.bytes, auth.mimeType)
+            val driveFileId = putBinaryToDriveUploadUrl(auth.uploadUrl, media.bytes, auth.mimeType)
             api.createMemory(
                 tripId,
                 TripMemoryCreateDto(
@@ -710,7 +830,7 @@ class TripRepository @Inject constructor(
                     place = place?.ifBlank { null },
                     stopId = stopId?.ifBlank { null },
                     memoryDate = date,
-                    objectPath = auth.objectPath,
+                    driveFileId = driveFileId,
                     fileSizeBytes = auth.fileSizeBytes,
                     originalFilename = media.filename,
                     mimeType = auth.mimeType
@@ -763,7 +883,7 @@ class TripRepository @Inject constructor(
                     fileSizeBytes = media.bytes.size.toLong()
                 )
             )
-            putBinaryToSignedUrl(auth.uploadUrl, media.bytes, auth.mimeType)
+            val driveFileId = putBinaryToDriveUploadUrl(auth.uploadUrl, media.bytes, auth.mimeType)
             api.createTicket(
                 tripId,
                 TripTicketCreateDto(
@@ -775,7 +895,7 @@ class TripRepository @Inject constructor(
                     travelDate = travelDate,
                     travelTime = travelTime?.ifBlank { null },
                     notes = notes?.ifBlank { null },
-                    objectPath = auth.objectPath,
+                    driveFileId = driveFileId,
                     fileSizeBytes = auth.fileSizeBytes,
                     originalFilename = media.filename,
                     mimeType = auth.mimeType
@@ -940,13 +1060,13 @@ private fun SettlementDto.toEntity() = SettlementEntity(
 
 private fun TripMemoryDto.toEntity() = MemoryEntity(
     id, tripId, authorId, authorName, stopId, stopTitle, caption, place, memoryDate,
-    objectPath, downloadUrl, downloadUrlExpiresAt, fileSizeBytes, originalFilename, storageStatus,
+    objectPath, storageProvider, driveFileId, downloadUrl, downloadUrlExpiresAt, fileSizeBytes, originalFilename, storageStatus,
     photoBase64, mimeType, createdAt
 )
 
 private fun TripTicketDto.toEntity() = TicketEntity(
     id, tripId, addedBy, addedByName, title, ticketType, provider, pnrOrRef, travelDate, travelTime, notes,
-    objectPath, downloadUrl, downloadUrlExpiresAt, fileSizeBytes, originalFilename, storageStatus,
+    objectPath, storageProvider, driveFileId, downloadUrl, downloadUrlExpiresAt, fileSizeBytes, originalFilename, storageStatus,
     attachmentBase64, mimeType, createdAt
 )
 

@@ -105,6 +105,8 @@ fun TripTicketsTab(
     tickets: List<TicketEntity>,
     myUserId: String,
     isOrganizer: Boolean,
+    driveConnected: Boolean? = null,
+    resolveMediaUrl: (String) -> String = { it },
     onAddTicket: () -> Unit,
     onRefreshUrl: (TicketEntity) -> Unit,
     onFetchPdfBytes: (TicketEntity, (ByteArray) -> Unit) -> Unit,
@@ -120,6 +122,21 @@ fun TripTicketsTab(
     }
 
     LazyColumn(contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (driveConnected == false) {
+            item {
+                ModernCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = if (isOrganizer) {
+                            "Connect Google Drive in Edit Trip to upload ticket PDFs and images."
+                        } else {
+                            "The trip organizer needs to connect Google Drive before tickets can be uploaded."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
         item {
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -236,18 +253,23 @@ fun TripTicketsTab(
                             }
                         }
                     } else if (!ticket.downloadUrl.isNullOrBlank()) {
+                        val resolvedUrl = resolveMediaUrl(ticket.downloadUrl)
                         Spacer(Modifier.height(10.dp))
                         AsyncImage(
-                            model = ticket.downloadUrl,
+                            model = resolvedUrl,
                             contentDescription = ticket.title,
                             contentScale = ContentScale.Crop,
-                            onError = { onRefreshUrl(ticket) },
+                            onError = {
+                                if (ticket.objectPath != null && ticket.storageProvider != "google_drive") {
+                                    onRefreshUrl(ticket)
+                                }
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(200.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable { previewUrl = ticket.downloadUrl to ticket.title }
+                                .clickable { previewUrl = resolvedUrl to ticket.title }
                         )
                     } else if (legacyBmp != null) {
                         Spacer(Modifier.height(10.dp))

@@ -13,6 +13,8 @@ import hmac
 import html
 import json
 import secrets
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
@@ -36,6 +38,16 @@ from app.storage import (
 )
 
 router = APIRouter(tags=["google-drive"])
+
+# Short-lived in-memory access token cache per warm serverless instance.
+# Keyed by trip_id -> (sha256(encrypted_refresh_token), access_token, expires_at_monotonic).
+_token_cache_lock = threading.Lock()
+_access_token_cache: dict[str, tuple[str, str, float]] = {}
+
+
+def _invalidate_drive_token_cache(trip_id: str) -> None:
+    with _token_cache_lock:
+        _access_token_cache.pop(trip_id, None)
 
 
 def _oauth_state_key() -> bytes:
@@ -98,22 +110,38 @@ def get_trip_drive_access_token(
     """Load the trip's Drive connection, decrypt the refresh token, and return a fresh access token."""
     conn = db.query(TripDriveConnection).filter(TripDriveConnection.trip_id == trip_id).first()
     if not conn or conn.status != "connected" or not conn.encrypted_refresh_token:
+        _invalidate_drive_token_cache(trip_id)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Google Drive is not connected for this trip. The organizer must connect Google Drive first.",
         )
+
+    token_fp = hashlib.sha256(conn.encrypted_refresh_token.encode("utf-8")).hexdigest()
+    now_mono = time.monotonic()
+    with _token_cache_lock:
+        cached = _access_token_cache.get(trip_id)
+        if cached and cached[0] == token_fp and cached[2] > now_mono:
+            return conn, cached[1]
+
     refresh_token = decrypt_refresh_token(conn.encrypted_refresh_token)
     try:
         tokens = drive.refresh_access_token(refresh_token)
     except HTTPException as exc:
         if exc.status_code == status.HTTP_401_UNAUTHORIZED:
+            _invalidate_drive_token_cache(trip_id)
             conn.status = "error"
             conn.last_error = "OAuth token expired or revoked."
             db.commit()
         raise
     if tokens.refresh_token:
         conn.encrypted_refresh_token = encrypt_refresh_token(tokens.refresh_token)
+        token_fp = hashlib.sha256(conn.encrypted_refresh_token.encode("utf-8")).hexdigest()
         db.commit()
+
+    # Expire 60s early so cached tokens are never used on the edge of expiry.
+    ttl = max(30, tokens.expires_in - 60)
+    with _token_cache_lock:
+        _access_token_cache[trip_id] = (token_fp, tokens.access_token, time.monotonic() + ttl)
     return conn, tokens.access_token
 
 
@@ -307,6 +335,7 @@ def disconnect_drive(
     conn.encrypted_refresh_token = None
     conn.status = "disconnected"
     conn.last_error = None
+    _invalidate_drive_token_cache(trip_id)
     record_audit(
         db,
         trip_id=trip_id,
